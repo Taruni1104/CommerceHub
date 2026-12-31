@@ -6,8 +6,8 @@
 - Passwords are hashed by Django's configured password hashers.
 - Django password validators enforce similarity, length, common-password, and numeric-password checks.
 - Registration always assigns the Customer role.
-- Login/logout use Django session handling.
-- Password reset requests return a non-disclosing response.
+- Login/logout use Django session handling. A browser-context login without a CSRF token is rejected (regression tested).
+- Password reset requests return a non-disclosing response; an in-memory email link and token were successfully used in a regression test. Production SMTP remains unverified.
 
 ## Authorization
 
@@ -17,7 +17,7 @@
 - Payment querysets are filtered by `order__user` for customers.
 - Cart querysets are user-owned.
 - Object-level ownership checks are used for customer addresses/orders.
-- Frontend restrictions are not relied upon.
+- Frontend restrictions are not relied upon. New admin-only customer management exposes customer activation status, not role elevation; admin-only coupon management validates discounts.
 
 ## CSRF and cookies
 
@@ -35,7 +35,7 @@
 - ORM querysets prevent raw SQL injection.
 - Django templates autoescape untrusted content.
 - Error responses avoid database exception traces.
-- Production `SECRET_KEY` must be configured; the settings reject the development placeholder when debug is false.
+- Production `SECRET_KEY` must be configured; the settings reject development, build, example and empty placeholders when debug is false.
 
 ## Secrets and environment
 
@@ -47,7 +47,7 @@
 
 ## Payment webhook limitation
 
-- The current simulated webhook endpoint is AllowAny for development/demo.
+- The simulated endpoint is reachable externally only with a configured SIMULATED_WEBHOOK_SECRET and valid X-CommerceHub-Signature HMAC-SHA256 over raw request bytes. The unsigned test returns 403; the valid signed test returns 200. It is not a real provider webhook.
 - A real Razorpay/Stripe integration must verify signatures and webhook secrets.
 - Real webhook handlers must use idempotent event identifiers, retries, and transactional processing.
 - The current simulated endpoint must not be described as real gateway integration.
@@ -56,8 +56,8 @@
 
 - Explicit `@extend_schema` serializer annotations for custom APIViews.
 - CORS policy is not configured because the initial frontend is same-origin.
-- Production HTTPS/Nginx/Docker settings are not yet configured.
+- Production runtime configuration exists; actual deployment HTTPS, cookies, host/CSRF origin configuration and proxy behavior are not independently verified.
 - Public deployment security verification is blocked until a verified cloud deployment exists.
 - Product image upload validation now enforces 5 MB, JPEG/PNG/WebP, and Pillow verification. Explicit malware scanning/virus scanning is not implemented.
-- Simulated payment webhook is AllowAny; real gateway signature verification/retry handling is not implemented.
+- Simulated payment HMAC and replay behavior are tested; real payment provider integration remains unimplemented.
 - Sensitive server-side exception traces are logged by Django/Gunicorn in production; log retention/redaction policy is not configured.

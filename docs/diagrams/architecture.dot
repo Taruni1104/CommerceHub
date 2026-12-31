@@ -3,12 +3,12 @@ digraph CommerceHub {
  node [shape=box, style="rounded,filled", fillcolor="#edf4fa", color="#6995ba", fontname="DejaVu Sans", fontsize=10, margin=".17,.12"];
  edge [color="#527594", fontname="DejaVu Sans", fontsize=9];
  customer [label="Customer\nBrowser + Django templates"]; admin [label="Admin\nDashboard + Django admin"];
- nginx [label="Nginx :8080\nReverse proxy, static and media"]; web [label="Gunicorn + Django\nURL routing / middleware / CSRF"];
+ nginx [label="Nginx :8080 (Compose)\nReverse proxy, static and media"]; web [label="Gunicorn + Django\nURL routing / middleware / CSRF / WhiteNoise"];
  drf [label="DRF API layer\nSession auth, roles, serializers, views"];
  services [label="Business operations\nCart • checkout • stock • coupons • payment"];
  selectors [label="Read selectors\nCatalogue • dashboard • reports"];
  db [shape=cylinder,fillcolor="#f7eccc",color="#bf9951",label="PostgreSQL 16\nConstraints • snapshots • row locks"];
  storage [label="Shared static / media volumes",fillcolor="#f7eccc",color="#bf9951"];
- oneshot [label="One-shot migrate + collectstatic"];
- customer->nginx; admin->nginx; nginx->web; nginx->storage [label="serve files"]; web->drf; drf->services; drf->selectors; services->db [label="atomic writes"]; selectors->db [label="ORM reads"]; oneshot->db [label="migrate"]; oneshot->storage [label="collectstatic"]; {rank=same; customer;admin} {rank=same;services;selectors}
+ oneshot [label="One-shot migrate + collectstatic"]; expiry [label="Expiry worker (Compose)\nManagement command every 60 seconds"];
+ customer->nginx; admin->nginx; nginx->web; nginx->storage [label="serve files"]; web->drf; drf->services; drf->selectors; services->db [label="atomic writes"]; selectors->db [label="ORM reads"]; oneshot->db [label="migrate"]; oneshot->storage [label="collectstatic"]; expiry->db [label="expire pending reservations"]; {rank=same; customer;admin} {rank=same;services;selectors}
 }

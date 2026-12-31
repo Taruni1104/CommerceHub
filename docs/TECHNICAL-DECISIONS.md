@@ -6,7 +6,7 @@ Checkout, inventory, payment callback, refund, cancellation, and coupon calculat
 
 ## Why row locks?
 
-`select_for_update()` on inventory row serializes concurrent reservations/adjustments. Python-level checks alone cannot prevent overselling. Database constraints provide final safety.
+`select_for_update()` on inventory row serializes concurrent reservations/adjustments. Python-level checks alone cannot prevent overselling. Database constraints provide final safety. A shared coupon row lock also serializes the final coupon use across different carts. A real two-thread PostgreSQL test covers this.
 
 ## Why immutable snapshots?
 
@@ -14,7 +14,7 @@ Order items store product name/SKU/unit price/discount/final total. Product pric
 
 ## Why idempotency keys?
 
-Checkout idempotency key and unique order key prevent duplicate orders. Payment event identifier prevents repeated callback effects. Refund reference prevents duplicate refunds.
+Checkout idempotency key and unique order key prevent duplicate orders. Payment event identifier prevents repeat effects and conflicting callback status is rejected. Successful stock consumption happens exactly once. Refund reference prevents duplicate refunds (full simulated refunds only; physical restock is separate).
 
 ## Why session auth?
 

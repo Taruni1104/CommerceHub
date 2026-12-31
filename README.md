@@ -13,14 +13,14 @@ The customer interface supports the catalogue, cart, checkout and simulated paym
 | Frontend | Django templates and JavaScript consuming the REST API |
 | Authentication | Django sessions and CSRF protection |
 | API reference | drf-spectacular (OpenAPI / Swagger) |
-| Runtime | Docker Compose, Gunicorn, Nginx |
+| Runtime | Docker Compose, Gunicorn, Nginx, WhiteNoise |
 
 ## Start here
 
 - [Architecture and modules](docs/ARCHITECTURE.md) — how requests move through the application.
 - [Database design and ER diagram](docs/DATABASE-DESIGN.md) — model relationships and constraints.
 - [Data flow and order lifecycle](docs/DATA-FLOW.md) — checkout, inventory, payment and admin workflows.
-- [QA test case workbook (.xlsx)](docs/CommerceHub_Test_Cases.xlsx) — 49 automated cases and 18 separate exploratory / gap cases with priorities, steps, expected outcome, observed result and evidence. Download the workbook to filter and review it.
+- [QA test case workbook (.xlsx)](docs/CommerceHub_Test_Cases.xlsx) — 64 automated cases, 18 exploratory cases and a regression history sheet with priorities, steps, expected outcome, observed result and evidence. Download the workbook to filter and review it.
 - [API reference](docs/API-DOCUMENTATION.md) · [Test instructions and evidence](docs/TESTING.md) · [Deployment](docs/DEPLOYMENT.md)
 - [Security decisions](docs/SECURITY.md) · [Performance notes](docs/PERFORMANCE.md) · [Technical decisions](docs/TECHNICAL-DECISIONS.md) · [Known gaps and review](docs/PROJECT-AUDIT.md)
 
@@ -66,7 +66,7 @@ curl.exe http://127.0.0.1:8080/health/
 docker compose down
 ```
 
-Compose includes PostgreSQL, one-shot migration and collectstatic services, Gunicorn, and Nginx. Named database, static and media volumes persist across normal container restarts. Secure session/CSRF cookies require HTTPS in production; use the direct debug setup for local HTTP authentication checks, or configure local HTTPS rather than weakening production cookies.
+Compose includes PostgreSQL, one-shot migration and collectstatic services, Gunicorn, a reservation-expiry worker and Nginx. Named database, static and media volumes persist across normal container restarts. Secure session/CSRF cookies require HTTPS in production; use the direct debug setup for local HTTP authentication checks, or configure local HTTPS rather than weakening production cookies.
 
 ### Local URLs
 
@@ -77,7 +77,7 @@ Compose includes PostgreSQL, one-shot migration and collectstatic services, Guni
 | Django admin | http://127.0.0.1:8000/admin/ | http://127.0.0.1:8080/admin/ |
 | Swagger | http://127.0.0.1:8000/api/docs/ | http://127.0.0.1:8080/api/docs/ |
 | API prefix | /api/ | /api/ |
-| App liveness | /health/ | /health/ |
+| Application + DB readiness | /health/ | /health/ |
 
 Use an authenticated session and CSRF token for protected write requests. For example, in Swagger or a session-aware API client, send this JSON to `POST /api/checkout/` using an existing cart and your own address IDs:
 
@@ -89,13 +89,13 @@ Use an authenticated session and CSRF token for protected write requests. For ex
 }
 ```
 
-The checkout service retrieves prices and validates availability itself. The client does not supply an authoritative total. A repeat of the same key by the same customer returns the existing order; keys owned by another customer are rejected.
+The checkout service retrieves prices and validates availability itself. The client does not supply an authoritative total. The checkout transaction clears purchased cart items; retries with the same customer/key return the existing order, while keys owned by another customer are rejected. If payment fails or expires, create a new cart and checkout.
 
 ## Data integrity and security decisions
 
-- **Stock:** available = on-hand minus reserved. Reservation and adjustments lock inventory rows with `select_for_update()` in PostgreSQL transactions. Releasing an already released reservation is safe; a separate consumption step is still missing for settled orders.
-- **Orders:** product name, SKU, price and address snapshots retain the order's historical values. State transitions are explicitly checked so an ordinary customer cannot cancel a dispatched order.
-- **Payments:** the gateway is simulated, with unique transaction/event identifiers and idempotent replay handling. It is deliberately not a real payment integration.
+- **Stock:** available = on-hand minus reserved. Reservation and adjustments lock inventory rows with `select_for_update()` in PostgreSQL transactions. Successful payment consumes stock exactly once, while failure, cancellation, or expiry releases eligible reservations. Coupon rows are locked to serialize the final usage check.
+- **Orders:** product name, SKU, price and address snapshots retain the order's historical values. State transitions are explicitly checked so ordinary customer cancellation cannot bypass paid-order refund handling or dispatch restrictions.
+- **Payments:** the gateway is simulated, with unique transaction/event identifiers and idempotent replay handling. Unsigned external mock callbacks are rejected, and an optional HMAC secret controls the simulated webhook. It is deliberately not a real payment integration.
 - **Permissions:** Django sessions and DRF permissions protect administrative operations; customer queries are scoped to the authenticated user's own records. Secrets remain environment variables.
 - **Performance:** catalogue selectors and pagination constrain repeated queries; the current query-count test is a small fixture, not a production load benchmark.
 
@@ -103,7 +103,7 @@ The checkout service retrieves prices and validates availability itself. The cli
 
 See [the QA workbook](docs/CommerceHub_Test_Cases.xlsx) and [test evidence](docs/TESTING.md) for the individual cases and what remains untested.
 
-Independent rerun against source commit `0f2861d` on 31 December 2026: **49 passed, 0 failed, 0 skipped** (Python 3.12.16, PostgreSQL 16.2, isolated Django test database). The test database was created, migrated and destroyed. This verifies the existing automated assertions, not every assignment requirement. Separate local probes found three defects (sold stock becomes available after expiry, anonymous unsigned simulated webhook accepted, and checkout without a cart returns HTTP 500). Two local HTTP smoke cases passed. See the workbook for evidence.
+Independent follow-up rerun against source commit `9844625b4f5797232f7a434f0c0cf32cf545ab72` on 31 December 2026: **64 passed, 0 failed, 0 skipped** (Python 3.12.16, Django 5.2.10, PostgreSQL 16.2, isolated test database; 25.516 s). The test database was created, migrated and destroyed. The suite includes the original 49 and 15 regression methods. Three earlier failures (sold stock becoming available after expiry, unsigned mock callback, cartless checkout returning 500) are now fixed and verified. The QA workbook preserves their original observations and current retest evidence. Local HTTP smoke, 163 collected static files and three template JavaScript syntax checks also passed; Docker and production deployment were not rerun.
 
 Use environment variables pointing at your disposable PostgreSQL instance, then run:
 
@@ -115,15 +115,15 @@ python manage.py test -v 2 --noinput
 
 ## Deployment and remaining work
 
-The Docker configuration is included; no public deployment URL or hosting-provider credentials are verified. Before submission, a public HTTPS deployment and private evaluator credentials are needed. The reviewed source has several important limitations:
+The Docker configuration is included; no public deployment URL or hosting-provider credentials are verified. Before submission, a public HTTPS deployment and private evaluator credentials are needed. The fixed code is a stronger candidate submission, but deployment and full browser verification are still outstanding:
 
-- A successful payment updates payment/order status but does not consume reserved stock. The reservation expiry service exists but is not wired to a scheduler; this needs a safe consumption and expiry lifecycle.
-- Coupon usage counts are checked but not serialized across concurrent customers. The checkout path also leaves cart items in place. A new customer submitting checkout before a cart exists receives HTTP 500 instead of a controlled validation error.
-- The simulated webhook accepts unsigned requests. Do not expose it as a real payment webhook on the public internet without proper authorization and provider signature verification.
-- The health endpoint reports app liveness only; database readiness needs a separate check.
-- Browser UI coverage is partial, as are admin management workflows. Full browser and production HTTPS checks are still required.
+- The expiry management command is included, and Compose defines a worker. A deployed worker/schedule still needs operational verification.
+- The mock webhook uses HMAC-SHA256 and denies requests without a configured secret; real Razorpay/Stripe signature verification and provider integration remain outside the scope. Paid orders require an authorized full simulated refund. Physical returns/restocking are a distinct, unimplemented flow.
+- Password reset link delivery was verified using Django's in-memory email backend; production SMTP configuration and secure link delivery still need testing.
+- Admin customer/coupon APIs and corresponding UI controls exist. Browser workflows still need hands-on verification, including HTTPS/session cookies and media uploads.
+- No public URL is available until a dedicated hosting project, persistent database/media storage, secrets and HTTPS are set up. Two nonfatal OpenAPI enum naming warnings remain.
 - Large-catalogue performance and query-plan measurements remain pending.
 
 Tax and shipping are assumed zero. I chose a modular monolith rather than separate services to keep transaction boundaries clear. For a larger system, I would strengthen the payment/inventory lifecycle, add a worker for expiry/retries, and measure query performance before introducing caches or splitting services.
 
-Read the [audit notes](docs/PROJECT-AUDIT.md) and [deployment notes](docs/DEPLOYMENT.md) before treating the implementation as production-ready. The simulated payment pathway must not be used for real financial transactions.
+Read the [current review and regression history](docs/PROJECT-AUDIT.md) and [deployment notes](docs/DEPLOYMENT.md) before treating the implementation as production-ready. The simulated payment pathway must not be used for real financial transactions.

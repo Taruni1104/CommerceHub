@@ -6,15 +6,15 @@ digraph Checkout {
  auth [label="Authenticate, authorize own addresses, lock cart"];
  existing [shape=diamond,label="Existing\norder key?"];
  return [label="Return own order\nReject another owner's key",fillcolor="#e8f4eb",color="#659673"];
- calc [label="Calculate server-side totals\nCheck product status, stock and coupon"];
- reserve [label="Atomic checkout\nCreate pending order, lock inventory rows\nReserve stock, save item/address snapshots\nCoupon usage and status history"];
+ calc [label="Calculate server-side totals\nLock shared coupon and products\nCheck product status, stock and coupon"];
+ reserve [label="Atomic checkout\nCreate pending order, lock inventory rows\nReserve stock, save item/address snapshots\nCoupon usage and status history\nClear cart after order creation"];
  error [label="Error: rollback checkout\nReturn appropriate error",fillcolor="#fcebe8",color="#bf786a"];
  pay [label="Payment initiation\nUnique simulated payment per order"];
- event [label="Callback: lock payment\nDeduplicate unique event identifier"];
+ event [label="Callback: validate mock HMAC\nLock order/payment and deduplicate event"];
  outcome [shape=diamond,label="Event result"];
- success [label="Success → Confirmed order\nReservation remains active in current code",fillcolor="#fff3d8",color="#bf9951"];
+ success [label="Success → Consume stock exactly once\nConfirm order",fillcolor="#e8f4eb",color="#659673"];
  fail [label="Failure → Payment failed\nRelease active reservations once",fillcolor="#fcebe8",color="#bf786a"];
- cancel [label="Eligible cancellation\nRelease active reservations once"];
- history [label="Customer order history / admin reports"];
- start->auth->existing; existing->return [label="yes"]; existing->calc [label="no"]; calc->reserve; calc->error [label="invalid"]; reserve->error [label="exception"]; reserve->pay; reserve->cancel [label="before dispatch"]; pay->event->outcome; outcome->success [label="succeeded"]; outcome->fail [label="failed"]; success->history; fail->history; cancel->history; return->history;
+ cancel [label="Unpaid eligible cancellation\nRelease active reservations once"];
+ expiry [label="Reservation expiry worker\nRelease pending stock, reject late success"]; history [label="Customer order history / admin reports"];
+ start->auth->existing; existing->return [label="yes"]; existing->calc [label="no"]; calc->reserve; calc->error [label="invalid"]; reserve->error [label="exception"]; reserve->pay; reserve->cancel [label="if unpaid"]; reserve->expiry [label="expiry"]; expiry->history; pay->event->outcome; outcome->success [label="succeeded"]; outcome->fail [label="failed"]; success->history; fail->history; cancel->history; return->history;
 }
