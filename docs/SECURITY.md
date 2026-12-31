@@ -58,3 +58,6 @@
 - CORS policy is not configured because the initial frontend is same-origin.
 - Production HTTPS/Nginx/Docker settings are not yet configured.
 - Public deployment security verification is blocked until a verified cloud deployment exists.
+- Product image upload validation now enforces 5 MB, JPEG/PNG/WebP, and Pillow verification. Explicit malware scanning/virus scanning is not implemented.
+- Simulated payment webhook is AllowAny; real gateway signature verification/retry handling is not implemented.
+- Sensitive server-side exception traces are logged by Django/Gunicorn in production; log retention/redaction policy is not configured.

@@ -2,6 +2,7 @@ from rest_framework import status, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import OpenApiTypes, extend_schema
 
 from catalog.models import Product
 from common.exceptions import InsufficientStockError
@@ -18,7 +19,7 @@ from .services import adjust_stock, reserve_stock, release_stock
 
 
 class InventoryViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = Inventory.objects.select_related("product").all()
+    queryset = Inventory.objects.select_related("product").all().order_by("id")
     serializer_class = InventorySerializer
     permission_classes = [IsAuthenticated, IsAdminOrSuperAdmin]
 
@@ -32,9 +33,11 @@ class InventoryMovementViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsAuthenticated, IsAdminOrSuperAdmin]
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class InventoryAdjustmentView(APIView):
     permission_classes = [IsAuthenticated, IsAdminOrSuperAdmin]
 
+    @extend_schema(request=InventoryAdjustmentSerializer, responses={200: InventorySerializer})
     def post(self, request):
         serializer = InventoryAdjustmentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -51,6 +54,7 @@ class InventoryAdjustmentView(APIView):
         return Response(InventorySerializer(inventory).data)
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class ReserveStockView(APIView):
     permission_classes = [IsAuthenticated, IsAdminOrSuperAdmin]
 
@@ -76,6 +80,7 @@ class ReserveStockView(APIView):
         )
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class ReleaseStockView(APIView):
     permission_classes = [IsAuthenticated, IsAdminOrSuperAdmin]
 

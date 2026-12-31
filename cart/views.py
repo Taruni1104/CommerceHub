@@ -2,6 +2,7 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import OpenApiTypes, extend_schema
 
 from coupons.models import Coupon
 from coupons.services import CouponValidationError, validate_coupon
@@ -22,6 +23,7 @@ from .services import (
 )
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class CartView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -36,9 +38,12 @@ class CartView(APIView):
         return Response(data)
 
 
-class CartItemView(APIView):
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+class CartItemCollectionView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(request=AddCartItemSerializer, responses={201: CartSerializer})
     def post(self, request):
         serializer = AddCartItemSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -52,6 +57,13 @@ class CartItemView(APIView):
             return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
         return Response(CartSerializer(get_or_create_cart(request.user)).data, status=status.HTTP_201_CREATED)
 
+
+
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+class CartItemDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=UpdateCartItemSerializer, responses={200: CartSerializer})
     def patch(self, request, item_id):
         serializer = UpdateCartItemSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -78,6 +90,7 @@ class CartItemView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class ApplyCouponView(APIView):
     permission_classes = [IsAuthenticated]
 

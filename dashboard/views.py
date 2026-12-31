@@ -1,6 +1,7 @@
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import OpenApiTypes, extend_schema
 
 from common.permissions import IsAdminOrSuperAdmin
 
@@ -13,6 +14,7 @@ from .selectors import (
 )
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class DashboardView(APIView):
     permission_classes = [IsAuthenticated, IsAdminOrSuperAdmin]
 

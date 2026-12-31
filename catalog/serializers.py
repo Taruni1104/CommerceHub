@@ -1,4 +1,6 @@
 from rest_framework import serializers
+from PIL import Image
+from drf_spectacular.utils import extend_schema_field
 
 from .models import Category, Product, ProductImage
 
@@ -18,6 +20,7 @@ class CategorySerializer(serializers.ModelSerializer):
         fields = ("id", "name", "slug", "parent", "active", "children", "created_at")
         read_only_fields = ("id", "created_at", "children")
 
+    @extend_schema_field(ShallowCategorySerializer(many=True))
     def get_children(self, obj):
         children = getattr(obj, "_prefetched_objects_cache", {}).get("children")
         if children is None:
@@ -69,3 +72,16 @@ class ProductImageCreateSerializer(serializers.ModelSerializer):
         model = ProductImage
         fields = ("id", "product", "image", "alt_text", "sort_order", "created_at")
         read_only_fields = ("id", "created_at")
+
+    def validate_image(self, value):
+        if value.size > 5 * 1024 * 1024:
+            raise serializers.ValidationError("Image size cannot exceed 5 MB.")
+        if value.content_type not in {"image/jpeg", "image/png", "image/webp"}:
+            raise serializers.ValidationError("Only JPEG, PNG, and WebP images are allowed.")
+        try:
+            value.seek(0)
+            Image.open(value).verify()
+            value.seek(0)
+        except Exception as exc:
+            raise serializers.ValidationError("Invalid image file.") from exc
+        return value

@@ -2,6 +2,7 @@ from rest_framework import status, viewsets
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 
 from common.permissions import IsAdminOrSuperAdmin
 from orders.models import Order
@@ -18,9 +19,14 @@ from .serializers import (
 from .services import PaymentError, initiate_payment, process_payment_event, refund_payment
 
 
+@extend_schema(parameters=[
+    OpenApiParameter(name="id", type=int, location=OpenApiParameter.PATH)
+])
 class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = PaymentSerializer
     permission_classes = [IsAuthenticated]
+    lookup_field = "id"
+    lookup_url_kwarg = "id"
 
     def get_queryset(self):
         queryset = Payment.objects.select_related("order").all()
@@ -29,6 +35,7 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
         return queryset.filter(order__user=self.request.user)
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class PaymentInitiateView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -47,9 +54,11 @@ class PaymentInitiateView(APIView):
         return Response(PaymentSerializer(payment).data, status=status.HTTP_201_CREATED)
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class PaymentSimulateView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(request=PaymentSimulateSerializer, responses=OpenApiTypes.OBJECT)
     def post(self, request):
         serializer = PaymentSimulateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -64,6 +73,7 @@ class PaymentSimulateView(APIView):
                 event_identifier=serializer.validated_data["event_identifier"],
                 payload={"simulated": True, "status": serializer.validated_data["status"]},
             )
+            payment.refresh_from_db()
         except Order.DoesNotExist:
             return Response({"detail": "Order not found."}, status=status.HTTP_404_NOT_FOUND)
         except (PaymentError, Payment.DoesNotExist) as exc:
@@ -76,6 +86,7 @@ class PaymentSimulateView(APIView):
         )
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class PaymentWebhookView(APIView):
     permission_classes = [AllowAny]
 
@@ -94,6 +105,7 @@ class PaymentWebhookView(APIView):
         return Response({"event_processed": event.processed})
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class RefundView(APIView):
     permission_classes = [IsAuthenticated, IsAdminOrSuperAdmin]
 

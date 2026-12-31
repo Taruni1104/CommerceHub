@@ -2,6 +2,7 @@ from rest_framework import status, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 
 from accounts.models import UserAddress
 from cart.services import CartValidationError
@@ -23,9 +24,11 @@ from .services import (
 )
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class CheckoutView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(request=CheckoutSerializer, responses={201: OrderSerializer})
     def post(self, request):
         serializer = CheckoutSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -58,9 +61,14 @@ class CheckoutView(APIView):
         return Response(OrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
 
+@extend_schema(parameters=[
+    OpenApiParameter(name="id", type=int, location=OpenApiParameter.PATH)
+])
 class OrderViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = OrderSerializer
     permission_classes = [IsAuthenticated]
+    lookup_field = "id"
+    lookup_url_kwarg = "id"
 
     def get_queryset(self):
         queryset = Order.objects.select_related("user").prefetch_related(
@@ -72,6 +80,7 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
         return queryset.filter(user=self.request.user)
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class CancelOrderView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -88,6 +97,7 @@ class CancelOrderView(APIView):
         return Response(OrderSerializer(order).data)
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class OrderStatusView(APIView):
     permission_classes = [IsAuthenticated, IsAdminOrSuperAdmin]
 

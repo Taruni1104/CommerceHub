@@ -120,6 +120,17 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "CommerceHub API",
     "DESCRIPTION": "Production-oriented e-commerce management platform.",
     "VERSION": "0.1.0",
+    "SECURITY": [{"cookieAuth": []}],
+    "APPEND_COMPONENTS": {
+        "securitySchemes": {
+            "cookieAuth": {
+                "type": "apiKey",
+                "in": "cookie",
+                "name": "sessionid",
+                "description": "Django session cookie. CSRF token is required for unsafe methods.",
+            }
+        }
+    },
 }
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

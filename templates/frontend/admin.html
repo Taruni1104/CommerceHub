@@ -1,21 +1,84 @@
 {% extends "frontend/base.html" %}
 {% block title %}CommerceHub Admin{% endblock %}
 {% block content %}
-<section class="card">
-  <h1>Admin dashboard</h1>
-  <button onclick="loadDashboard()">Load dashboard</button>
-  <div id="dashboard"></div>
+<section class="grid">
+  <div class="card"><h2>Dashboard</h2><button onclick="loadDashboard()">Load dashboard</button><div id="dashboard"></div></div>
+  <div class="card">
+    <h2>Create category</h2>
+    <input id="categoryName" placeholder="Name" aria-label="Category name">
+    <input id="categorySlug" placeholder="Slug" aria-label="Category slug">
+    <button onclick="createCategory()">Create category</button>
+  </div>
+  <div class="card">
+    <h2>Create product</h2>
+    <input id="productName" placeholder="Name" aria-label="Product name">
+    <input id="productSku" placeholder="SKU" aria-label="SKU">
+    <input id="productCategory" type="number" placeholder="Category ID" aria-label="Category ID">
+    <input id="productPrice" type="number" step=".01" placeholder="Price" aria-label="Price">
+    <button onclick="createProduct()">Create product</button>
+    <input id="productUpdateId" type="number" placeholder="Product ID" aria-label="Product ID">
+    <input id="productUpdatePrice" type="number" step=".01" placeholder="New price" aria-label="New price">
+    <select id="productUpdateActive" aria-label="Active status"><option value="true">Active</option><option value="false">Inactive</option></select>
+    <button onclick="updateProduct()">Update product</button>
+    <button onclick="deactivateProduct()">Deactivate product</button>
+  </div>
+  <div class="card">
+    <h2>Update category</h2>
+    <input id="categoryUpdateId" type="number" placeholder="Category ID" aria-label="Category ID">
+    <input id="categoryUpdateName" placeholder="New name" aria-label="New category name">
+    <input id="categoryUpdateSlug" placeholder="New slug" aria-label="New category slug">
+    <select id="categoryUpdateActive" aria-label="Category active status"><option value="true">Active</option><option value="false">Inactive</option></select>
+    <button onclick="updateCategory()">Update category</button>
+    <button onclick="deactivateCategory()">Deactivate category</button>
+  </div>
+  <div class="card">
+    <h2>Inventory</h2>
+    <input id="inventoryProduct" type="number" placeholder="Product ID" aria-label="Product ID">
+    <input id="inventoryChange" type="number" placeholder="Quantity change" aria-label="Quantity change">
+    <input id="inventoryReason" placeholder="Reason" aria-label="Reason">
+    <button onclick="adjustInventory()">Adjust stock</button>
+    <button onclick="loadInventory()">Load inventory</button>
+    <div id="inventory"></div>
+  </div>
+  <div class="card">
+    <h2>Orders</h2>
+    <button onclick="loadAdminOrders()">Load orders</button>
+    <input id="adminOrderId" type="number" placeholder="Order ID" aria-label="Order ID">
+    <select id="adminOrderStatus" aria-label="Order status"><option>confirmed</option><option>processing</option><option>shipped</option><option>delivered</option><option>cancelled</option></select>
+    <button onclick="setOrderStatus()">Set status</button>
+    <div id="adminOrders"></div>
+  </div>
+  <div class="card">
+    <h2>Payments</h2>
+    <button onclick="loadPayments()">Load payments</button>
+    <div id="payments"></div>
+  </div>
+  <div class="card">
+    <h2>Reports</h2>
+    <button onclick="loadReport('sales')">Daily sales</button>
+    <button onclick="loadReport('products')">Best sellers</button>
+    <button onclick="loadReport('categories')">Top categories</button>
+    <button onclick="loadReport('orders')">Status distribution</button>
+    <a href="/api/admin/reports/orders/csv/" target="_blank">Download order CSV</a>
+    <div id="reports"></div>
+  </div>
 </section>
 {% endblock %}
 {% block scripts %}
 <script>
-async function loadDashboard(){
-  try {
-    const data=await api("/api/admin/dashboard/");
-    dashboard.innerHTML=`<div class="grid">`+
-      Object.entries(data.metrics).map(([k,v])=>`<div class="card"><b>${k}</b><br>${v}</div>`).join("")+
-      `</div><h2>Recent orders</h2>`+data.recent_orders.map(o=>`<div>${o.order_number} ${o.status} ${o.total}</div>`).join("");
-  } catch(e){show(e.message);}
-}
+const $ = id => document.getElementById(id);
+async function loadDashboard(){ try { const d=await api("/api/admin/dashboard/"); dashboard.innerHTML=`<div class="grid">`+Object.entries(d.metrics).map(([k,v])=>`<div class="card"><b>${k}</b><br>${v}</div>`).join("")+`</div><h3>Recent orders</h3>`+(d.recent_orders||[]).map(o=>`${o.order_number} ${o.status} ${o.total}`).join("<br>"); } catch(e){show(e.message);} }
+async function createCategory(){ try { await api("/api/categories/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({name:categoryName.value,slug:categorySlug.value,active:true})}); show("Category created."); } catch(e){show(e.message);} }
+async function createProduct(){ try { await api("/api/products/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({name:productName.value,sku:productSku.value,category:Number(productCategory.value),price:productPrice.value,active:true})}); show("Product created."); } catch(e){show(e.message);} }
+async function updateProduct(){ try { await api("/api/products/"+Number(productUpdateId.value)+"/",{method:"PATCH",headers:{'Content-Type':'application/json'},body:JSON.stringify({price:productUpdatePrice.value,active:productUpdateActive.value==="true"})}); show("Product updated."); } catch(e){show(e.message);} }
+async function deactivateProduct(){ try { await api("/api/products/"+Number(productUpdateId.value)+"/",{method:"DELETE"}); show("Product deactivated."); } catch(e){show(e.message);} }
+async function updateCategory(){ try { await api("/api/categories/"+Number(categoryUpdateId.value)+"/",{method:"PATCH",headers:{'Content-Type':'application/json'},body:JSON.stringify({name:categoryUpdateName.value,slug:categoryUpdateSlug.value,active:categoryUpdateActive.value==="true"})}); show("Category updated."); } catch(e){show(e.message);} }
+async function deactivateCategory(){ try { await api("/api/categories/"+Number(categoryUpdateId.value)+"/",{method:"DELETE"}); show("Category deactivated."); } catch(e){show(e.message);} }
+async function adjustInventory(){ try { const d=await api("/api/admin/inventory/adjust/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({product:Number(inventoryProduct.value),quantity_change:Number(inventoryChange.value),reason:inventoryReason.value})}); show("Inventory adjusted: "+d.on_hand+" on hand."); loadInventory(); } catch(e){show(e.message);} }
+async function loadInventory(){ try { const d=await api("/api/admin/inventory/"); inventory.innerHTML=d.results?.length?d.results.map(i=>`${i.product_sku}: on hand ${i.on_hand}, reserved ${i.reserved}, available ${i.available}`).join("<br>"):"No inventory."; } catch(e){show(e.message);} }
+async function loadAdminOrders(){ try { const d=await api("/api/orders/"); adminOrders.innerHTML=d.results?.length?d.results.map(o=>`${o.id}: ${o.order_number} ${o.status} ${o.total}`).join("<br>"):"No orders."; } catch(e){show(e.message);} }
+async function setOrderStatus(){ try { await api("/api/orders/"+Number(adminOrderId.value)+"/status/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({status:adminOrderStatus.value,reason:"Admin UI update"})}); show("Order status updated."); loadAdminOrders(); } catch(e){show(e.message);} }
+async function loadPayments(){ try { const d=await api("/api/payments/"); payments.innerHTML=d.results?.length?d.results.map(p=>`${p.id}: ${p.transaction_reference} ${p.status} ${p.amount}`).join("<br>"):"No payments."; } catch(e){show(e.message);} }
+async function loadReport(name){ try { const d=await api("/api/admin/reports/"+name+"/"); reports.innerHTML=d.length?JSON.stringify(d,null,2):"No report data."; } catch(e){show(e.message);} }
 </script>
 {% endblock %}

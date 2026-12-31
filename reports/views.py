@@ -4,6 +4,7 @@ from django.http import HttpResponse
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import OpenApiTypes, extend_schema
 
 from common.permissions import IsAdminOrSuperAdmin
 from orders.models import Order
@@ -18,6 +19,7 @@ from .selectors import (
 )
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class ReportView(APIView):
     permission_classes = [IsAuthenticated, IsAdminOrSuperAdmin]
 
@@ -37,6 +39,7 @@ class ReportView(APIView):
         return Response(data)
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class CustomerReportView(APIView):
     permission_classes = [IsAuthenticated, IsAdminOrSuperAdmin]
 
@@ -65,6 +68,7 @@ class CustomerReportView(APIView):
         )
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class OrderCSVView(APIView):
     permission_classes = [IsAuthenticated, IsAdminOrSuperAdmin]
 

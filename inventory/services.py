@@ -30,11 +30,27 @@ def reserve_stock(
             raise ValueError("Reservation key was already used for a different reservation.")
         return existing
 
-    inventory = (
-        Inventory.objects.select_for_update()
-        .select_related("product")
-        .get(product=product)
-    )
+    try:
+        try:
+            inventory = (
+                Inventory.objects.select_for_update()
+                .select_related("product")
+                .get(product=product)
+            )
+        except Inventory.DoesNotExist:
+            inventory, _ = Inventory.objects.get_or_create(product=product)
+            inventory = (
+                Inventory.objects.select_for_update()
+                .select_related("product")
+                .get(pk=inventory.pk)
+            )
+    except Inventory.DoesNotExist:
+        inventory, _ = Inventory.objects.get_or_create(product=product)
+        inventory = (
+            Inventory.objects.select_for_update()
+            .select_related("product")
+            .get(pk=inventory.pk)
+        )
     if inventory.available < quantity:
         raise InsufficientStockError(
             f"Insufficient stock for {product.sku}. "
@@ -114,11 +130,19 @@ def adjust_stock(
     if not reason.strip():
         raise ValueError("A reason is required.")
 
-    inventory = (
-        Inventory.objects.select_for_update()
-        .select_related("product")
-        .get(product=product)
-    )
+    try:
+        inventory = (
+            Inventory.objects.select_for_update()
+            .select_related("product")
+            .get(product=product)
+        )
+    except Inventory.DoesNotExist:
+        inventory, _ = Inventory.objects.get_or_create(product=product)
+        inventory = (
+            Inventory.objects.select_for_update()
+            .select_related("product")
+            .get(pk=inventory.pk)
+        )
     resulting_on_hand = inventory.on_hand + quantity_change
     if resulting_on_hand < 0:
         raise ValueError("Stock adjustment would make on-hand stock negative.")

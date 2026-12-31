@@ -72,7 +72,7 @@ $env:POSTGRES_HOST="127.0.0.1"; $env:POSTGRES_PORT="5434"; $env:POSTGRES_DB="com
 python manage.py test -v 2
 ```
 
-Actual final PostgreSQL suite: 44 tests passed, 0 failed, 0 skipped.
+Actual final PostgreSQL suite: 49 tests passed, 0 failed, 0 skipped.
 
 ## Inventory concurrency
 
@@ -100,5 +100,5 @@ Docker Compose local deployment is verified. Public deployment is blocked until 
 - Frontend is a minimal responsive SPA and does not cover every required admin/customer flow.
 - Real Razorpay/Stripe integration is not implemented.
 - Public deployment URL/credentials are not available.
-- OpenAPI custom APIViews emit serializer-inference warnings.
+- OpenAPI custom APIViews use explicit generic schema declarations; key request/response serializers are annotated. Two enum naming warnings remain.
 - Full production HTTPS/provider verification remains pending.

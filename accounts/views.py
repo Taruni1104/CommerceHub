@@ -7,6 +7,7 @@ from rest_framework import status, viewsets
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 
 from .models import User, UserAddress
 from .serializers import (
@@ -21,9 +22,11 @@ from .serializers import (
 )
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class RegisterView(APIView):
     permission_classes = [AllowAny]
 
+    @extend_schema(request=RegistrationSerializer, responses={201: UserSerializer})
     def post(self, request):
         serializer = RegistrationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -31,9 +34,11 @@ class RegisterView(APIView):
         return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class LoginView(APIView):
     permission_classes = [AllowAny]
 
+    @extend_schema(request=LoginSerializer, responses={200: UserSerializer})
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -51,6 +56,7 @@ class LoginView(APIView):
         return Response(UserSerializer(user).data)
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class LogoutView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -59,6 +65,7 @@ class LogoutView(APIView):
         return Response({"detail": "Logged out."})
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class ProfileView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -76,6 +83,7 @@ class ProfileView(APIView):
         return Response(UserSerializer(request.user).data)
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class PasswordChangeView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -95,6 +103,7 @@ class PasswordChangeView(APIView):
         return Response({"detail": "Password changed."})
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class PasswordResetRequestView(APIView):
     permission_classes = [AllowAny]
 
@@ -111,6 +120,7 @@ class PasswordResetRequestView(APIView):
         return Response({"detail": "If the email exists, a reset link was sent."})
 
 
+@extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class PasswordResetConfirmView(APIView):
     permission_classes = [AllowAny]
 
@@ -138,9 +148,14 @@ class PasswordResetConfirmView(APIView):
         return Response({"detail": "Password reset."})
 
 
+@extend_schema(parameters=[
+    OpenApiParameter(name="id", type=int, location=OpenApiParameter.PATH)
+])
 class AddressViewSet(viewsets.ModelViewSet):
     serializer_class = AddressSerializer
     permission_classes = [IsAuthenticated]
+    lookup_field = "id"
+    lookup_url_kwarg = "id"
 
     def get_queryset(self):
         return UserAddress.objects.filter(user=self.request.user)

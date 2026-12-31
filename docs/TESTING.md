@@ -14,11 +14,11 @@ python manage.py test -v 2
 
 ## Actual results
 
-- Final full suite: 44 tests passed, 0 failed, 0 skipped.
+- Final full suite: 49 tests passed, 0 failed, 0 skipped.
 - Catalog N+1 test: 7 catalog tests passed.
 - Real concurrent final-unit test uses two Python threads and PostgreSQL.
 - Test database teardown is verified.
 
 ## Coverage
 
-Authentication, address isolation, catalog constraints/search/filter/sort/pagination, cart calculation/coupon, inventory concurrency/release/expiry/adjustment, checkout snapshots/idempotency/rollback/cancellation, payment callback/refund, dashboard/report/CSV.
+Authentication, address isolation, catalog constraints/search/filter/sort/pagination, cart calculation/coupon, inventory concurrency/release/expiry/adjustment, checkout snapshots/idempotency/rollback/cancellation, payment callback/refund, dashboard/report/CSV, critical API contracts.
