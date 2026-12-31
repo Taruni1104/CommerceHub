@@ -1,10 +1,23 @@
 from django.contrib import admin
 from django.http import JsonResponse
+from django.db import connection, DatabaseError
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
+from rest_framework.routers import DefaultRouter
+from accounts.views import CustomerManagementViewSet
+from coupons.views import CouponManagementViewSet
+
+admin_router = DefaultRouter()
+admin_router.register("customers", CustomerManagementViewSet, basename="admin-customers")
+admin_router.register("coupons", CouponManagementViewSet, basename="admin-coupons")
 
 
 def health(request):
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+    except DatabaseError:
+        return JsonResponse({"status": "unavailable"}, status=503)
     return JsonResponse({"status": "ok"})
 
 
@@ -21,4 +34,5 @@ urlpatterns = [
     path("api/", include("payments.urls")),
     path("api/", include("reports.urls")),
     path("api/admin/", include("inventory.urls")),
+    path("api/admin/", include(admin_router.urls)),
 ]
