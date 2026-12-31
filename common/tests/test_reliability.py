@@ -237,3 +237,22 @@ class AdditionalReliabilityTests(TestCase):
             self.assertEqual(client.get(url).status_code, 200, url)
         self.assertEqual(client.get("/admin/").status_code, 302)
         self.assertEqual(client.get("/api/admin/dashboard/").status_code, 403)
+
+
+class AddressRenderingTests(TestCase):
+    def test_address_api_preserves_text_and_template_escapes_line_one(self):
+        user, _ = buyer("address-rendering")
+        client = APIClient()
+        client.force_authenticate(user=user)
+        literal = "Synthetic <b>address</b>"
+        created = client.post("/api/auth/addresses/", {
+            "line1": literal, "city": "Test", "state": "Test",
+            "postal_code": "00000", "country": "Test",
+        }, format="json")
+        self.assertEqual(created.status_code, 201)
+        listing = client.get("/api/auth/addresses/")
+        self.assertIn(literal, [item["line1"] for item in listing.data["results"]])
+        # The REST field stays plain data; the HTML boundary must encode it.
+        html = client.get("/").content.decode()
+        self.assertIn("${escapeHtml(a.line1)}", html)
+        self.assertNotIn("${a.line1}", html)
