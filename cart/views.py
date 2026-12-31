@@ -1,0 +1,108 @@
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from coupons.models import Coupon
+from coupons.services import CouponValidationError, validate_coupon
+
+from .models import CartItem
+from .serializers import (
+    AddCartItemSerializer,
+    CartSerializer,
+    CouponApplySerializer,
+    UpdateCartItemSerializer,
+)
+from .services import (
+    CartValidationError,
+    add_cart_item,
+    calculate_cart,
+    get_or_create_cart,
+    update_cart_item,
+)
+
+
+class CartView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        cart = get_or_create_cart(request.user)
+        try:
+            calculation = calculate_cart(cart, ignore_coupon=True)
+        except CartValidationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+        data = CartSerializer(cart).data
+        data.update(calculation)
+        return Response(data)
+
+
+class CartItemView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = AddCartItemSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            item = add_cart_item(
+                user=request.user,
+                product=serializer.validated_data["product"],
+                quantity=serializer.validated_data["quantity"],
+            )
+        except CartValidationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+        return Response(CartSerializer(get_or_create_cart(request.user)).data, status=status.HTTP_201_CREATED)
+
+    def patch(self, request, item_id):
+        serializer = UpdateCartItemSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            item = CartItem.objects.select_related(
+                "cart",
+                "product",
+                "product__inventory",
+            ).get(pk=item_id, cart__user=request.user)
+            update_cart_item(item=item, quantity=serializer.validated_data["quantity"])
+        except CartItem.DoesNotExist:
+            return Response({"detail": "Cart item not found."}, status=status.HTTP_404_NOT_FOUND)
+        except CartValidationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+        return Response(CartSerializer(get_or_create_cart(request.user)).data)
+
+    def delete(self, request, item_id):
+        deleted, _ = CartItem.objects.filter(
+            pk=item_id,
+            cart__user=request.user,
+        ).delete()
+        if not deleted:
+            return Response({"detail": "Cart item not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ApplyCouponView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = CouponApplySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        cart = get_or_create_cart(request.user)
+        calculation = calculate_cart(cart)
+        try:
+            coupon = Coupon.objects.get(code__iexact=serializer.validated_data["code"])
+            validate_coupon(coupon, calculation["subtotal"])
+        except Coupon.DoesNotExist:
+            return Response({"detail": "Coupon not found."}, status=status.HTTP_404_NOT_FOUND)
+        except CouponValidationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        cart.coupon = coupon
+        cart.save(update_fields=["coupon", "updated_at"])
+        data = CartSerializer(cart).data
+        data.update(calculate_cart(cart))
+        return Response(data)
+
+    def delete(self, request):
+        cart = get_or_create_cart(request.user)
+        cart.coupon = None
+        cart.save(update_fields=["coupon", "updated_at"])
+        data = CartSerializer(cart).data
+        data.update(calculate_cart(cart))
+        return Response(data)

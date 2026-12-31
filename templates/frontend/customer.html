@@ -1,0 +1,32 @@
+{% extends "frontend/base.html" %}
+{% block title %}CommerceHub Customer{% endblock %}
+{% block content %}
+<section class="grid">
+  <div class="card">
+    <h2>Authentication</h2>
+    <input id="email" type="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Password">
+    <input id="username" placeholder="Username">
+    <button onclick="register()">Register</button>
+    <button onclick="login()">Login</button>
+    <button onclick="logout()">Logout</button>
+  </div>
+  <div class="card"><h2>Catalogue</h2><input id="search" placeholder="Search"><button onclick="loadProducts()">Search</button><div id="products"></div></div>
+  <div class="card"><h2>Cart</h2><button onclick="loadCart()">Refresh cart</button><div id="cart"></div></div>
+  <div class="card"><h2>Checkout</h2><input id="billing" type="number" placeholder="Billing address ID"><input id="shipping" type="number" placeholder="Shipping address ID"><button onclick="checkout()">Checkout</button></div>
+  <div class="card"><h2>Orders</h2><button onclick="loadOrders()">Refresh orders</button><div id="orders"></div></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+async function register(){ try { await api("/api/auth/register/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email.value,password:password.value,username:username.value})}); show("Registered."); } catch(e){show(e.message);} }
+async function login(){ try { await api("/api/auth/login/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email.value,password:password.value})}); show("Logged in."); } catch(e){show(e.message);} }
+async function logout(){ try { await api("/api/auth/logout/",{method:"POST"}); show("Logged out."); } catch(e){show(e.message);} }
+async function loadProducts(){ try { const data=await api("/api/products/?search="+encodeURIComponent(search.value)); products.innerHTML=data.results.map(p=>`<div><b>${p.name}</b> ${p.price} <button onclick="addItem(${p.id})">Add</button></div>`).join(""); } catch(e){show(e.message);} }
+async function addItem(id){ try { await api("/api/cart/items/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({product:id,quantity:1})}); show("Added."); loadCart(); } catch(e){show(e.message);} }
+async function loadCart(){ try { const data=await api("/api/cart/"); cart.innerHTML=`Subtotal ${data.subtotal} Total ${data.total}<br>`+data.items.map(i=>`${i.product_name} x ${i.quantity}`).join("<br>"); } catch(e){show(e.message);} }
+async function checkout(){ try { const data=await api("/api/checkout/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({idempotency_key:"ui-"+Date.now(),billing_address:Number(billing.value),shipping_address:Number(shipping.value)})}); show("Order "+data.order_number+" created."); loadOrders(); } catch(e){show(e.message);} }
+async function loadOrders(){ try { const data=await api("/api/orders/"); orders.innerHTML=data.results.map(o=>`<div>${o.order_number} ${o.status} ${o.total}</div>`).join(""); } catch(e){show(e.message);} }
+loadProducts();
+</script>
+{% endblock %}
