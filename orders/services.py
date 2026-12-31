@@ -1,4 +1,5 @@
 from decimal import Decimal
+from hashlib import sha256
 from uuid import uuid4
 
 from django.db import IntegrityError, transaction
@@ -6,7 +7,7 @@ from django.db import IntegrityError, transaction
 from accounts.models import UserAddress
 from cart.models import Cart, CartItem
 from cart.services import calculate_cart
-from coupons.models import CouponUsage
+from coupons.models import Coupon, CouponUsage
 from inventory.services import reserve_stock
 
 from .models import Order, OrderItem, OrderStatusHistory
@@ -76,7 +77,8 @@ def checkout(
     if billing_address.user_id != user.id or shipping_address.user_id != user.id:
         raise CheckoutError("Addresses must belong to the current user.")
 
-    cart = Cart.objects.select_for_update().get(user=user)
+    cart, _ = Cart.objects.get_or_create(user=user)
+    cart = Cart.objects.select_for_update().get(pk=cart.pk)
     existing = Order.objects.filter(idempotency_key=idempotency_key).first()
     if existing:
         if existing.user_id != user.id:
@@ -85,6 +87,13 @@ def checkout(
             )
         return existing
 
+    # Serialize the final coupon availability check across customers.
+    if cart.coupon_id:
+        cart.coupon = Coupon.objects.select_for_update().get(pk=cart.coupon_id)
+    # Lock products in a deterministic order; use server-side prices under lock.
+    from catalog.models import Product
+    product_ids = CartItem.objects.filter(cart=cart).values_list("product_id", flat=True)
+    list(Product.objects.select_for_update().filter(pk__in=product_ids).order_by("pk"))
     calculation = calculate_cart(cart)
     items = list(
         CartItem.objects.filter(cart=cart)
@@ -106,11 +115,11 @@ def checkout(
                 billing_address_snapshot=address_snapshot(billing_address),
                 shipping_address_snapshot=address_snapshot(shipping_address),
             )
-            for item in items:
+            for item in sorted(items, key=lambda item: item.product_id):
                 reserve_stock(
                     product=item.product,
                     quantity=item.quantity,
-                    reservation_key=f"{idempotency_key}:item:{item.id}",
+                    reservation_key=sha256(f"{idempotency_key}:item:{item.id}".encode()).hexdigest(),
                     user=user,
                     order=order,
                 )
@@ -144,6 +153,9 @@ def checkout(
                     user=user,
                     order=order,
                 )
+            CartItem.objects.filter(cart=cart).delete()
+            cart.coupon = None
+            cart.save(update_fields=["coupon", "updated_at"])
             OrderStatusHistory.objects.create(
                 order=order,
                 from_status=Order.Status.PENDING,
@@ -194,6 +206,9 @@ def cancel_order(*, order: Order, actor) -> Order:
     locked = Order.objects.select_for_update().get(pk=order.pk)
     if locked.status == Order.Status.CANCELLED:
         return locked
+    from payments.models import Payment
+    if Payment.objects.filter(order=locked, status=Payment.Status.SUCCEEDED).exists():
+        raise CheckoutError("Paid orders require an administrator refund.")
     customer = actor.role == "customer"
     if customer and locked.status not in {
         Order.Status.PENDING,
@@ -209,7 +224,7 @@ def cancel_order(*, order: Order, actor) -> Order:
         raise CheckoutError("This order cannot be cancelled.")
     for reservation in locked.stock_reservations.filter(
         status="active"
-    ).select_for_update():
+    ).select_for_update().order_by("product_id"):
         from inventory.services import release_stock
 
         release_stock(reservation)
