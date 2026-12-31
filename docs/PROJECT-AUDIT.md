@@ -1,29 +1,42 @@
 # CommerceHub review notes
 
-Reviewed source: `0f2861dfdb3137ba947d8e3ff305be3319bb93b4` on 31 December 2026.
+The initial review on 31 December 2026 used source commit `0f2861d`. All 49 existing tests passed, but additional exploratory probes uncovered defects. The follow-up reliability revision (`9844625b4f5797232f7a434f0c0cf32cf545ab72`) was independently tested with the original 49 plus 15 new regressions: **64 passed, no failures, errors or skips**.
 
-## What is working in the isolated tests
+## Fixed and independently reverified
 
-- The Django/DRF backend has modular authentication, catalogue, inventory, cart, orders, payments, dashboard and reporting APIs.
-- All 49 existing test methods passed in an independent Python 3.12.16 / PostgreSQL 16.2 rerun. The database was isolated and destroyed afterward. The final-unit reservation test used real PostgreSQL connections and concurrent threads.
-- Local HTTP smoke checks reached the customer and admin templates, Swagger/OpenAPI, product listing and liveness. Anonymous dashboard requests were forbidden. These are not browser interaction tests.
-- Dockerfile, Compose with PostgreSQL, Gunicorn, Nginx and one-shot migration/static collection are present. Docker was not independently rerun in this review.
-
-## Findings to address before public evaluation
-
-| Priority | Finding and evidence | Next step |
+| Original finding | Change | Follow-up verification |
 | --- | --- | --- |
-| Critical | Executed: after successful simulated payment and later explicit expiry, sold last unit became available again (on-hand 1, reserved 0). | Complete atomic stock consumption and ensure expiry skips settled reservations; add payment/expiry regression tests. |
-| Critical | Executed: unsigned anonymous simulated callback returned HTTP 200 and processed event. | Restrict simulation and implement authenticated/signed callback path before public use. |
-| High | Executed: authenticated checkout without a Cart row returned HTTP 500 (Cart.DoesNotExist). | Validate empty/missing cart and return controlled 4xx. |
-| High | Static review: coupon usage counts are not serialized as part of a shared coupon lock; parallel customers may exceed a usage cap. | Lock/check usage atomically and test parallel final coupon use. |
-| High | Static review: expiry helper is not wired to a scheduler; cart remains populated after checkout. | Add controlled expiry processing and decide/test cart lifecycle. |
-| Medium | Static review: app /health/ always reports OK; DB check is only separate Compose service health. | Add database-aware readiness and test the unavailable case. |
-| High | Public deployment and HTTPS not verified; UI flows and administrative management are partial. | Complete required UI flows and deploy safely with temporary evaluator credentials shared privately. |
-| Medium | Query-count test is a small catalogue fixture. | Measure thousands of rows, query plans and response timings in isolated environment. |
+| Paid final unit became available after expiry | Success consumes reserved units and writes movement once; expiry excludes consumed reservations. | REG-01: repeated success and future expiry leave all counters zero; one movement. |
+| Unsigned anonymous simulated callback processed | External mock callback uses required signature with configured HMAC secret; unset disables it. | REG-04: unsigned 403 and valid HMAC 200. |
+| Checkout of new customer's missing cart returned 500 | Create/lock the cart and return a controlled validation error for empty checkout. | REG-06: 400 and zero orders. |
+| Parallel coupon usage could exceed limit | Shared coupon row lock protects validation and order creation. | REG-09: two real PostgreSQL threads, one success and one limit rejection. |
+| Cart remained populated after creation | Clear items and coupon after atomic order creation. Same-key retry returns existing order. | REG-05: cart empty, one order. |
+| Conflicting payment replay risk | Lock order and payment; reject incompatible outcomes and event ID reuse. | REG-02: conflicting callbacks rejected; succeeded state preserved. |
+| Expiry helper not scheduled, could allow late payment | Command expires pending orders and marks payment failed; local Compose worker defined every 60 seconds. | REG-03: explicit expiry and late-success rejection verified. Actual worker schedule remains untested. |
+| Static app health despite unavailable database | Database SELECT readiness check. | REG-08: HTTP 200 with DB and 503 with simulated cursor exception. |
 
-The [test workbook](CommerceHub_Test_Cases.xlsx) separates the verified suite, executed local probes and planned cases. The [data flow](DATA-FLOW.md) reflects the implementation as it is, not how it should behave after fixes.
+## Other verified improvements
 
-## Assumptions and trade-offs
+- Admin customer management is scoped to Customer records, allows activation/deactivation, and prevents role elevation; customer access denied. Admin coupon API validates percentage fields and supports deactivation (REG-10, REG-11).
+- Password reset email contains workable UID/token (in-memory email backend only); login with browser-context CSRF enforcement rejects missing tokens (REG-12, REG-13).
+- A 100-character checkout key yields a fixed 64-character reservation key (REG-14).
+- Paid customer cancellation returns a controlled error; authorized admin full simulated refund is separate from physical returns/restocking (REG-07).
+- Local HTTP tests verified customer/admin UI, health, schema, Swagger, catalogue and anonymous admin denial (REG-15). Three template JavaScript syntax checks passed; 163 static files collected. Docker was not independently rerun, and this evidence is not an end-to-end browser session.
 
-Session authentication is allowed for the same-origin template frontend; JWT is not implemented. Tax/shipping are zero. Payments are simulated only, with no actual gateway credentials. The app has no verified production media storage, backups or public hosting. Do not claim deployment or public readiness until these are checked. A 5–8 minute personal walkthrough is still needed for submission; the candidate should demonstrate their understanding of transactions, security boundaries, and the gap remediation plan.
+## Remaining deployment and product work
+
+| Area | Remaining verification |
+| --- | --- |
+| Public hosting | A dedicated public HTTPS deployment with persistent PostgreSQL/media, migrations, readiness, private evaluator credentials and backup checks is not yet verified. |
+| Expiry schedule | Management command and Compose worker exist; actually running the worker or hosting cron and checking expiry timings remain necessary. |
+| Email | SMTP settings are configurable, but real email delivery and private reset links need staging verification. |
+| Gateway | Mock HMAC authentication is not a real payment provider integration; real provider signature validation, retries and reconciliation would be required. Refunds are full only; physical returns/restock is separate. |
+| UI | New admin/customer/coupon and cart controls exist, but complete browser workflows and media uploads need manual QA. |
+| Performance | Query-count regression uses a small catalogue fixture. Benchmark larger datasets under realistic traffic and check query plans. |
+| Scope | Two OpenAPI enum naming warnings remain. The full concurrency scenario through simultaneous checkout HTTP requests and admin adjustment in parallel is still marked not run. |
+
+The [QA workbook](CommerceHub_Test_Cases.xlsx) captures the earlier failures in Regression History and the current automated/targeted retest results. No production data or private credentials were used. The [data flow](DATA-FLOW.md) describes the current tested implementation, not a hypothetical finished deployment.
+
+## Assumptions
+
+Session-based Django authentication is used instead of JWT; tax/shipping are zero. Payment simulation is not a real monetary transaction. A personal 5–8 minute walkthrough demonstrating the architecture, lock strategy and trade-offs remains part of the assignment handoff.

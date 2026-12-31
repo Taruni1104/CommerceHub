@@ -1,25 +1,17 @@
 # CommerceHub QA and test evidence
 
-The [QA workbook](CommerceHub_Test_Cases.xlsx) contains one row per existing automated method (49) and a separate sheet of exploratory and gap scenarios (18). The automatic cases link back to their exact source methods. A gap is a static review finding, not a falsely reported failed execution. A not-run case has not been independently executed; a blocked case needs a missing prerequisite.
+The [QA workbook](CommerceHub_Test_Cases.xlsx) contains **64 automated methods**, 18 separately tracked exploratory/gap scenarios, and a Regression History tab recording the original findings and later retests. Do not add exploratory passes to the automated count.
 
-## Independent test execution
+## Isolated test execution
 
-31 December 2026; source commit `0f2861dfdb3137ba947d8e3ff305be3319bb93b4`.
+| Run | Source revision | Results |
+| --- | --- | --- |
+| Initial review, 31 Dec 2026 | `0f2861dfdb3137ba947d8e3ff305be3319bb93b4` | 49 passed, 0 failed/skipped; 16.909 s. Three subsequent exploratory failures. |
+| Follow-up reliability review, 31 Dec 2026 | `9844625b4f5797232f7a434f0c0cf32cf545ab72` | **64 passed**, 0 failures, errors or skips; 25.516 s, DB teardown verified. |
 
-| Environment | Result |
-| --- | --- |
-| Python | 3.12.16 |
-| Django | 5.2.10 |
-| Database | PostgreSQL 16.2, isolated local test database |
-| Command | `python manage.py test -v 2 --noinput` |
-| Test cases | 49 |
-| Passed / failed / skipped | 49 / 0 / 0 |
-| Runtime | 16.909 seconds |
-| Teardown | Test database created, migrated and destroyed; system check clear |
+Both runs used Python 3.12.16, Django 5.2.10 and PostgreSQL 16.2 in isolated test databases, with synthetic fixtures. The follow-up test suite added 15 methods in `common/tests/test_reliability.py`. No migration changes were required; the test DB was created, migrated and destroyed. Local HTTP entry-point checks passed; 163 static files collected and all three template JavaScript syntax checks passed. Two nonfatal OpenAPI enum naming warnings remain. Docker was unavailable for the independent rerun and the full browser and hosted deployment are still unverified.
 
-The isolated run set `DJANGO_DEBUG=true`, `POSTGRES_HOST=127.0.0.1`, a dedicated PostgreSQL port, `POSTGRES_USER=commercehub`, `POSTGRES_DB=commercehub`, and `POSTGRES_CONN_MAX_AGE=0`. The tests use synthetic fixture data. Docker was unavailable during this rerun, so the Compose deployment was not reverified.
-
-## Reproduce from a clean environment
+## Reproduce in a clean environment
 
 Install requirements into a virtual environment and start a disposable PostgreSQL instance. One possible local Docker-based test database setup (PowerShell):
 
@@ -36,20 +28,18 @@ python manage.py test -v 2 --noinput
 docker stop commercehub-test-db
 ```
 
-The local test account must be able to create the test database. Never point this command at a production database. The credential shown is disposable synthetic example data, not a real deployment secret.
+The local test account must be able to create the test database. Never point this command at a production database. The credential shown is disposable synthetic example data, not a deployment secret.
 
-## Reading the results
+## Regression evidence
 
-The real PostgreSQL thread test verifies the final unit reservation: exactly one thread reserves it, while the other gets insufficient stock. Separate tests check rollback, snapshot integrity, payment-event deduplication, address isolation, invalid transitions and admin-only access. The full concurrent checkout API, concurrent coupon limit, manual browser and public deployment tests are not established by this result. See the exploratory sheet and [review findings](PROJECT-AUDIT.md) for remaining work.
+The 15 added tests cover paid stock consumption and expiry, callback replay conflict, late success rejection, simulated HMAC signature validation, cart clearing and cartless validation, paid cancellation, database readiness, real concurrent coupon usage, admin customer and coupon management, reset-email token usability, login CSRF, long idempotency keys, and local HTTP entry-point and anonymous admin access. The original 49 tests, including real PostgreSQL two-thread final-unit reservation, all still passed.
 
-## Additional local probes (separate from the 49-test suite)
+The three initial exploratory failures are now fixed and verified, rather than still being marked failed:
 
-| Probe | Result | Observed |
+| Original failed probe | Baseline evidence | Current follow-up |
 | --- | --- | --- |
-| Paid final unit and expiry | Fail | Confirmed order left stock on-hand 1 / reserved 1. Explicit expiry at a future time restored available stock to 1, allowing resale. |
-| Unsigned anonymous simulated callback | Fail | HTTP 200 and event processed despite no authentication/signature. |
-| Authenticated checkout without Cart row | Fail | HTTP 500 with Cart.DoesNotExist; should be controlled 4xx. |
-| Local page/API smoke | Pass | Customer, admin UI, health, schema, Swagger and products each 200; Django admin 302 login redirect. |
-| Anonymous dashboard | Pass | HTTP 403. |
+| Paid last unit | Confirmed order on_hand=1, reserved=1; expiry later made it available again. | REG-01: consumed status, on_hand=reserved=available=0; replay and expiry do not release sold stock. |
+| Anonymous unsigned mock callback | HTTP 200 event processed with no signature. | REG-04: unsigned 403, valid HMAC 200. |
+| Checkout with no existing cart | HTTP 500, Cart.DoesNotExist. | REG-06: HTTP 400, no order. |
 
-These were executed using a local DRF HTTP test client and synthetic data, not browser interaction or a public deployment. No production data was written.
+See [audit notes](PROJECT-AUDIT.md) and the workbook for current pass/partial/not-run/blocked status. Browser workflows, actual worker timing, real SMTP, public HTTPS and deployed databases remain to be verified.
