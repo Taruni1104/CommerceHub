@@ -1,0 +1,9 @@
+digraph ER {
+ graph [rankdir=LR,bgcolor="#ffffff",pad=".22",nodesep=".35",ranksep=".7",fontname="DejaVu Sans",label="CommerceHub | Logical entity relationships",labelloc=t,fontsize=20,fontcolor="#16324f",splines=polyline];
+ node [shape=box,style="rounded,filled",fillcolor="#edf4fa",color="#6995ba",fontname="DejaVu Sans",fontsize=10,margin=".14,.09"];
+ edge [color="#527594",fontname="DejaVu Sans",fontsize=9];
+ U [label="User\nrole"]; P [label="UserProfile"]; A [label="UserAddress"]; C [label="Cart"]; CI [label="CartItem\nquantity"];
+ CA [label="Category\nparent FK"]; PROD [label="Product\nunique SKU, price, active"]; PI [label="ProductImage"]; I [label="Inventory\non_hand, reserved"]; IM [label="InventoryMovement\nactor, change, reason"]; SR [label="StockReservation\nkey, quantity, expiry, status"];
+ CO [label="Coupon"]; CU [label="CouponUsage"]; O [label="Order\nunique number/key\naddress snapshots"]; OI [label="OrderItem\nSKU/name/price snapshots"]; H [label="OrderStatusHistory"]; PAY [label="Payment\nunique transaction/key"]; E [label="PaymentEvent\nunique event ID"]; R [label="Refund\nunique reference"];
+ U->P [label="1:0..1"]; U->A [label="1:N"]; U->C [label="1:0..1"]; C->CI [label="1:N"]; PROD->CI [label="1:N"]; CA->CA [label="parent"]; CA->PROD [label="1:N"]; PROD->PI [label="1:N"]; PROD->I [label="1:0..1"]; I->IM [label="1:N"]; U->IM [label="actor"]; PROD->SR [label="1:N"]; U->SR [label="optional owner"]; O->SR [label="optional order"]; CO->C [label="optional coupon"]; CO->CU [label="1:N"]; U->CU [label="1:N"]; U->O [label="1:N"]; O->CU [label="1:N"]; O->OI [label="1:N"]; PROD->OI [label="1:N"]; O->H [label="1:N"]; U->H [label="actor"]; O->PAY [label="1:0..1"]; PAY->E [label="1:N*"]; PAY->R [label="1:N"];
+}
