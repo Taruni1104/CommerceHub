@@ -5,7 +5,8 @@ from uuid import uuid4
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from inventory.services import release_stock
+from inventory.models import StockReservation
+from inventory.services import consume_stock, release_stock
 from orders.models import Order
 from orders.services import change_order_status
 
@@ -18,9 +19,12 @@ class PaymentError(Exception):
 
 @transaction.atomic
 def initiate_payment(*, order: Order) -> Payment:
+    order = Order.objects.select_for_update().get(pk=order.pk)
     existing = Payment.objects.filter(order=order).first()
     if existing:
         return existing
+    if order.status != Order.Status.PENDING:
+        raise PaymentError("Payment can only be initiated for a pending order.")
     try:
         with transaction.atomic():
             return Payment.objects.create(
@@ -44,15 +48,23 @@ def process_payment_event(
     event_identifier: str,
     payload: dict,
 ) -> PaymentEvent:
-    payment = Payment.objects.select_for_update().get(
-        transaction_reference=transaction_reference
-    )
+    payment_id, order_id = Payment.objects.values_list("pk", "order_id").get(
+        transaction_reference=transaction_reference)
+    order = Order.objects.select_for_update().get(pk=order_id)
+    payment = Payment.objects.select_for_update().get(pk=payment_id)
+    if status not in {"succeeded", "failed"}:
+        raise PaymentError("Unsupported payment status.")
+    payload = {**payload, "status": status}
+    def validate_replay(existing):
+        if existing.payment_id != payment.id or existing.payload.get("status") != status:
+            raise PaymentError("Event identifier was used with different payment data.")
+        return existing
     event = PaymentEvent.objects.select_for_update().filter(
         event_identifier=event_identifier
     ).first()
     if event:
         if event.processed:
-            return event
+            return validate_replay(event)
     else:
         try:
             with transaction.atomic():
@@ -65,13 +77,25 @@ def process_payment_event(
                 event_identifier=event_identifier
             )
             if event.processed:
-                return event
+                return validate_replay(event)
 
     event.payment = payment
     event.payload = payload
     event.save(update_fields=["payment", "payload"])
 
+    if payment.status == status:
+        event.processed = True
+        event.processed_at = timezone.now()
+        event.save(update_fields=["processed", "processed_at"])
+        return event
+    if payment.status != Payment.Status.PENDING or order.status != Order.Status.PENDING:
+        raise PaymentError("Payment is terminal or order is no longer pending.")
     if status == "succeeded":
+        reservations = list(order.stock_reservations.select_for_update().order_by("product_id"))
+        if not reservations or any(r.status != StockReservation.Status.ACTIVE or r.expires_at <= timezone.now() for r in reservations):
+            raise PaymentError("Stock reservation is missing or expired; create a new checkout.")
+        for reservation in reservations:
+            consume_stock(reservation, actor=order.user)
         payment.status = Payment.Status.SUCCEEDED
         payment.save(update_fields=["status", "updated_at"])
         change_order_status(
@@ -85,7 +109,7 @@ def process_payment_event(
         payment.save(update_fields=["status", "updated_at"])
         for reservation in payment.order.stock_reservations.filter(
             status="active"
-        ).select_for_update():
+        ).select_for_update().order_by("product_id"):
             release_stock(reservation)
         change_order_status(
             order=payment.order,
@@ -110,18 +134,17 @@ def refund_payment(
     amount: Decimal,
     actor=None,
 ) -> Refund:
-    payment = (
-        Payment.objects.select_for_update()
-        .select_related("order")
-        .get(pk=payment.pk)
-    )
+    Order.objects.select_for_update().get(pk=payment.order_id)
+    payment = Payment.objects.select_for_update().get(pk=payment.pk)
     existing = Refund.objects.filter(refund_reference=refund_reference).first()
     if existing:
+        if existing.payment_id != payment.id or existing.amount != amount:
+            raise PaymentError("Refund reference was used with different data.")
         return existing
     if payment.status != Payment.Status.SUCCEEDED:
         raise PaymentError("Only succeeded payments can be refunded.")
-    if amount <= 0 or amount > payment.amount:
-        raise PaymentError("Refund amount must be positive and cannot exceed payment.")
+    if amount != payment.amount or amount <= 0:
+        raise PaymentError("This simulated gateway supports full refunds only.")
     try:
         with transaction.atomic():
             refund = Refund.objects.create(
