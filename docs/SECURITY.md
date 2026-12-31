@@ -33,7 +33,7 @@
 - DRF serializers validate request fields.
 - Decimal prices, quantities, and constraints are validated.
 - ORM querysets prevent raw SQL injection.
-- Django templates autoescape untrusted content.
+- Django templates autoescape untrusted content. JavaScript must encode API text separately before building HTML. The customer address-rendering path now escapes address IDs, street lines and cities; a REST/template regression and an independent Node mock-sink check verified the address-line fix. Full browser validation remains outstanding.
 - Error responses avoid database exception traces.
 - Production `SECRET_KEY` must be configured; the settings reject development, build, example and empty placeholders when debug is false.
 
