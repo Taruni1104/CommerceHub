@@ -20,7 +20,7 @@ The customer interface supports the catalogue, cart, checkout and simulated paym
 - [Architecture and modules](docs/ARCHITECTURE.md) — how requests move through the application.
 - [Database design and ER diagram](docs/DATABASE-DESIGN.md) — model relationships and constraints.
 - [Data flow and order lifecycle](docs/DATA-FLOW.md) — checkout, inventory, payment and admin workflows.
-- [QA test case workbook (.xlsx)](docs/CommerceHub_Test_Cases.xlsx) — 64 automated cases, 18 exploratory cases and a regression history sheet with priorities, steps, expected outcome, observed result and evidence. Download the workbook to filter and review it.
+- [QA test case workbook (.xlsx)](docs/CommerceHub_Test_Cases.xlsx) — 65 automated cases, 18 exploratory cases and a regression history sheet with priorities, steps, expected outcome, observed result and evidence. Download the workbook to filter and review it.
 - [API reference](docs/API-DOCUMENTATION.md) · [Test instructions and evidence](docs/TESTING.md) · [Deployment](docs/DEPLOYMENT.md)
 - [Security decisions](docs/SECURITY.md) · [Performance notes](docs/PERFORMANCE.md) · [Technical decisions](docs/TECHNICAL-DECISIONS.md) · [Known gaps and review](docs/PROJECT-AUDIT.md)
 
@@ -96,14 +96,14 @@ The checkout service retrieves prices and validates availability itself. The cli
 - **Stock:** available = on-hand minus reserved. Reservation and adjustments lock inventory rows with `select_for_update()` in PostgreSQL transactions. Successful payment consumes stock exactly once, while failure, cancellation, or expiry releases eligible reservations. Coupon rows are locked to serialize the final usage check.
 - **Orders:** product name, SKU, price and address snapshots retain the order's historical values. State transitions are explicitly checked so ordinary customer cancellation cannot bypass paid-order refund handling or dispatch restrictions.
 - **Payments:** the gateway is simulated, with unique transaction/event identifiers and idempotent replay handling. Unsigned external mock callbacks are rejected, and an optional HMAC secret controls the simulated webhook. It is deliberately not a real payment integration.
-- **Permissions:** Django sessions and DRF permissions protect administrative operations; customer queries are scoped to the authenticated user's own records. Secrets remain environment variables.
+- **Permissions:** Django sessions and DRF permissions protect administrative operations; customer queries are scoped to the authenticated user's own records. Customer-address display now encodes API text before injecting it into the HTML. Secrets remain environment variables.
 - **Performance:** catalogue selectors and pagination constrain repeated queries; the current query-count test is a small fixture, not a production load benchmark.
 
 ## Testing
 
 See [the QA workbook](docs/CommerceHub_Test_Cases.xlsx) and [test evidence](docs/TESTING.md) for the individual cases and what remains untested.
 
-Independent follow-up rerun against source commit `9844625b4f5797232f7a434f0c0cf32cf545ab72` on 31 December 2026: **64 passed, 0 failed, 0 skipped** (Python 3.12.16, Django 5.2.10, PostgreSQL 16.2, isolated test database; 25.516 s). The test database was created, migrated and destroyed. The suite includes the original 49 and 15 regression methods. Three earlier failures (sold stock becoming available after expiry, unsigned mock callback, cartless checkout returning 500) are now fixed and verified. The QA workbook preserves their original observations and current retest evidence. Local HTTP smoke, 163 collected static files and three template JavaScript syntax checks also passed; Docker and production deployment were not rerun.
+Latest independent rerun against [source revision `d274cc2`](https://github.com/Taruni1104/CommerceHub/commit/d274cc231afcdc06307d404530dd0385f680d3e1) on 31 December 2026: **65 passed, 0 failed, 0 skipped** (Python 3.12.16, Django 5.2.10, PostgreSQL 16.2, isolated test database; 23.884 s). The test database was created, migrated and destroyed. The suite includes the original 49 and 16 regression methods, including the customer-address HTML escaping fix. A Node check of the actual rendering function confirmed that markup in an address becomes literal text. A full browser session could not be run because Chromium was unavailable. Three earlier failures (sold stock becoming available after expiry, unsigned mock callback, cartless checkout returning 500) are now fixed and verified. The QA workbook preserves their original observations and current retest evidence. Local HTTP smoke, 163 collected static files and three template JavaScript syntax checks also passed; Docker and production deployment were not rerun.
 
 Use environment variables pointing at your disposable PostgreSQL instance, then run:
 
