@@ -33,6 +33,7 @@ def add_cart_item(*, user, product, quantity: int) -> CartItem:
             f"Insufficient stock. Available: {product.inventory.available}."
         )
     cart = get_or_create_cart(user)
+    cart = Cart.objects.select_for_update().get(pk=cart.pk)
     item, created = CartItem.objects.get_or_create(
         cart=cart,
         product=product,
@@ -50,6 +51,11 @@ def add_cart_item(*, user, product, quantity: int) -> CartItem:
 
 @transaction.atomic
 def update_cart_item(*, item: CartItem, quantity: int) -> CartItem:
+    Cart.objects.select_for_update().get(pk=item.cart_id)
+    try:
+        item = CartItem.objects.select_related("product", "product__inventory").get(pk=item.pk)
+    except CartItem.DoesNotExist as exc:
+        raise CartValidationError("Cart item no longer exists.") from exc
     if quantity <= 0:
         raise CartValidationError("Quantity must be positive.")
     if not item.product.active:
