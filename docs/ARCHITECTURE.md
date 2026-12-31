@@ -28,3 +28,9 @@ Checkout and payment callback processing use `transaction.atomic()`. Inventory r
 ## Frontend
 
 Django Templates customer/admin pages use JavaScript `fetch()` to consume actual REST APIs. The UI is intentionally minimal; backend correctness remains the priority.
+
+## Architecture diagram
+
+![CommerceHub architecture](diagrams/architecture.svg)
+
+The browser templates and REST API run in the same Django application. In Compose, Nginx routes application requests to Gunicorn and serves static/media volumes. One-shot initialization services run migrations and collectstatic separately from web workers. The current /health/ endpoint confirms application liveness, not database readiness. See [the checkout data flow](DATA-FLOW.md) for the transaction sequence.

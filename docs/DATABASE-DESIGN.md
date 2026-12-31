@@ -36,3 +36,9 @@ Order --1:N-- OrderStatusHistory
 Order --1:1-- Payment --1:N-- PaymentEvent
 Payment --1:N-- Refund
 ```
+
+## Visual ER diagram
+
+![CommerceHub logical database relationships](diagrams/database-er.svg)
+
+This logical diagram shows business model relationships, not Django's generated permission/session tables. Some foreign keys are nullable (for example a standalone stock reservation's user/order and a payment event's payment while an event is created). The textual summary and diagram are useful together; model definitions and migrations remain the authoritative schema.

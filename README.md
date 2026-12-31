@@ -1,104 +1,129 @@
 # CommerceHub
 
-Production-oriented Django/DRF e-commerce management platform.
+CommerceHub is a small e-commerce management platform built with Django and Django REST Framework. I wanted the backend to do more than simply create and display records: the difficult parts are keeping stock consistent, making sure a customer cannot read another customer's data, and handling the same checkout or payment event more than once.
 
-## Overview
+The customer interface supports the catalogue, cart, checkout and simulated payment flow. The administrative interface provides catalogue and stock operations, order information and database-backed reporting. This is a working backend prototype rather than a production payment service.
 
-CommerceHub demonstrates Python, Django REST Framework, PostgreSQL, transactions, concurrency, authorization, inventory integrity, checkout idempotency, simulated payments, dashboard reporting, Docker, and Nginx.
+## Technology
 
-## Stack
+| Layer | Choice |
+| --- | --- |
+| Application | Python 3.11+, Django 5.2, Django REST Framework |
+| Data | PostgreSQL 16 |
+| Frontend | Django templates and JavaScript consuming the REST API |
+| Authentication | Django sessions and CSRF protection |
+| API reference | drf-spectacular (OpenAPI / Swagger) |
+| Runtime | Docker Compose, Gunicorn, Nginx |
 
-- Python 3.11+
-- Django 5.2
-- Django REST Framework
-- PostgreSQL 16
-- Session authentication + CSRF
-- drf-spectacular/OpenAPI
-- Django Templates frontend
-- Docker Compose
-- Gunicorn
-- Nginx
+## Start here
 
-## Architecture
+- [Architecture and modules](docs/ARCHITECTURE.md) — how requests move through the application.
+- [Database design and ER diagram](docs/DATABASE-DESIGN.md) — model relationships and constraints.
+- [Data flow and order lifecycle](docs/DATA-FLOW.md) — checkout, inventory, payment and admin workflows.
+- [QA test case workbook (.xlsx)](docs/CommerceHub_Test_Cases.xlsx) — 49 automated cases and 18 separate exploratory / gap cases with priorities, steps, expected outcome, observed result and evidence. Download the workbook to filter and review it.
+- [API reference](docs/API-DOCUMENTATION.md) · [Test instructions and evidence](docs/TESTING.md) · [Deployment](docs/DEPLOYMENT.md)
+- [Security decisions](docs/SECURITY.md) · [Performance notes](docs/PERFORMANCE.md) · [Technical decisions](docs/TECHNICAL-DECISIONS.md) · [Known gaps and review](docs/PROJECT-AUDIT.md)
 
-Modular apps: `accounts`, `catalog`, `inventory`, `cart`, `coupons`, `orders`, `payments`, `dashboard`, `reports`, `common`. Complex operations live in service modules; selectors optimize queries; serializers validate HTTP input; views handle HTTP; models enforce database constraints.
+## Architecture at a glance
 
-## Database
+![CommerceHub application architecture](docs/diagrams/architecture.svg)
 
-Normalized models include custom User/Role, profiles/addresses, categories/products/images, inventory/movements/reservations, carts/items, coupons/usages, orders/items/status history, payments/events/refunds. PostgreSQL constraints enforce unique SKU, non-negative prices/inventory, reserved<=on-hand, unique order number/idempotency key, unique payment/event/refund references.
+The views and serializers are the HTTP boundary; service functions keep checkout, stock reservations and payment operations in one place. Read selectors handle catalogue, dashboard and report queries. PostgreSQL is important here because its transactions, constraints and row-level locks are central to stock correctness.
 
-## Local setup
+## Run locally
+
+### Option 1 — Python/Django (Windows PowerShell)
+
+Use an isolated PostgreSQL database and an activated virtual environment. The settings module reads process environment variables; copying .env.example alone does **not** load them for a direct Python process.
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-copy .env.example .env
+
+$env:DJANGO_DEBUG="true"
+$env:POSTGRES_HOST="127.0.0.1"
+$env:POSTGRES_PORT="5432"
+$env:POSTGRES_DB="commercehub"
+$env:POSTGRES_USER="commercehub"
+$env:POSTGRES_PASSWORD="<local-database-password>"
+
 python manage.py migrate
+python manage.py createsuperuser
 python manage.py runserver
 ```
 
-PostgreSQL is required. Set `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`.
+Change the host, credentials and database to your local development instance. Do not use a production database for tests. Debug mode and Django's development server are for local development only.
 
-## Docker
+### Option 2 — Docker Compose
 
 ```powershell
-copy .env.example .env
+Copy-Item .env.example .env
+# Replace placeholder secrets and database password in .env before starting.
 docker compose up --build -d
-curl.exe http://127.0.0.1:8080/health/
 docker compose ps
+curl.exe http://127.0.0.1:8080/health/
 docker compose down
 ```
 
-Compose services: PostgreSQL, one-shot migrate, one-shot collectstatic, Gunicorn web, Nginx. PostgreSQL/static/media volumes persist. Migrations are controlled by a one-shot service and not blindly run by every web worker.
+Compose includes PostgreSQL, one-shot migration and collectstatic services, Gunicorn, and Nginx. Named database, static and media volumes persist across normal container restarts. Secure session/CSRF cookies require HTTPS in production; use the direct debug setup for local HTTP authentication checks, or configure local HTTPS rather than weakening production cookies.
 
-## API
+### Local URLs
 
-- `/api/auth/register/`, `/login/`, `/logout/`, `/profile/`, `/password/change/`, `/password/reset/`
-- `/api/categories/`, `/api/products/`, `/api/product-images/`
-- `/api/cart/`, `/api/cart/items/`, `/api/cart/coupon/`
-- `/api/checkout/`, `/api/orders/`, `/api/orders/{id}/cancel/`, `/api/orders/{id}/status/`
-- `/api/payments/initiate/`, `/simulate/`, `/webhook/`, `/payments/{id}/refund/`
-- `/api/admin/inventory/`, `/adjust/`, `/reserve/`, `/inventory-movements/`
-- `/api/admin/dashboard/`
-- `/api/admin/reports/sales/`, `/monthly/`, `/products/`, `/categories/`, `/orders/`, `/customers/{id}/`, `/orders/csv/`
-- `/api/schema/`, `/api/docs/`
+| Page | Direct development server | Docker proxy |
+| --- | --- | --- |
+| Customer | http://127.0.0.1:8000/ | http://127.0.0.1:8080/ |
+| Admin dashboard | http://127.0.0.1:8000/admin-ui/ | http://127.0.0.1:8080/admin-ui/ |
+| Django admin | http://127.0.0.1:8000/admin/ | http://127.0.0.1:8080/admin/ |
+| Swagger | http://127.0.0.1:8000/api/docs/ | http://127.0.0.1:8080/api/docs/ |
+| API prefix | /api/ | /api/ |
+| App liveness | /health/ | /health/ |
+
+Use an authenticated session and CSRF token for protected write requests. For example, in Swagger or a session-aware API client, send this JSON to `POST /api/checkout/` using an existing cart and your own address IDs:
+
+```json
+{
+  "idempotency_key": "demo-checkout-001",
+  "billing_address": 1,
+  "shipping_address": 1
+}
+```
+
+The checkout service retrieves prices and validates availability itself. The client does not supply an authoritative total. A repeat of the same key by the same customer returns the existing order; keys owned by another customer are rejected.
+
+## Data integrity and security decisions
+
+- **Stock:** available = on-hand minus reserved. Reservation and adjustments lock inventory rows with `select_for_update()` in PostgreSQL transactions. Releasing an already released reservation is safe; a separate consumption step is still missing for settled orders.
+- **Orders:** product name, SKU, price and address snapshots retain the order's historical values. State transitions are explicitly checked so an ordinary customer cannot cancel a dispatched order.
+- **Payments:** the gateway is simulated, with unique transaction/event identifiers and idempotent replay handling. It is deliberately not a real payment integration.
+- **Permissions:** Django sessions and DRF permissions protect administrative operations; customer queries are scoped to the authenticated user's own records. Secrets remain environment variables.
+- **Performance:** catalogue selectors and pagination constrain repeated queries; the current query-count test is a small fixture, not a production load benchmark.
 
 ## Testing
 
+See [the QA workbook](docs/CommerceHub_Test_Cases.xlsx) and [test evidence](docs/TESTING.md) for the individual cases and what remains untested.
+
+Independent rerun against source commit `0f2861d` on 31 December 2026: **49 passed, 0 failed, 0 skipped** (Python 3.12.16, PostgreSQL 16.2, isolated Django test database). The test database was created, migrated and destroyed. This verifies the existing automated assertions, not every assignment requirement. Separate local probes found three defects (sold stock becomes available after expiry, anonymous unsigned simulated webhook accepted, and checkout without a cart returns HTTP 500). Two local HTTP smoke cases passed. See the workbook for evidence.
+
+Use environment variables pointing at your disposable PostgreSQL instance, then run:
+
 ```powershell
-docker run -d --rm --name pgtest -e POSTGRES_DB=commercehub -e POSTGRES_USER=commercehub -e POSTGRES_PASSWORD=commercehub -p 5434:5432 postgres:16
-$env:POSTGRES_HOST="127.0.0.1"; $env:POSTGRES_PORT="5434"; $env:POSTGRES_DB="commercehub"; $env:POSTGRES_USER="commercehub"; $env:POSTGRES_PASSWORD="commercehub"
-python manage.py test -v 2
+$env:DJANGO_DEBUG="true"
+$env:POSTGRES_CONN_MAX_AGE="0"
+python manage.py test -v 2 --noinput
 ```
 
-Actual final PostgreSQL suite: 49 tests passed, 0 failed, 0 skipped.
+## Deployment and remaining work
 
-## Inventory concurrency
+The Docker configuration is included; no public deployment URL or hosting-provider credentials are verified. Before submission, a public HTTPS deployment and private evaluator credentials are needed. The reviewed source has several important limitations:
 
-Reservation uses `transaction.atomic()` and `select_for_update()` on the inventory row. Available stock is on-hand minus reserved. A final-unit concurrent purchase test uses two real threads and PostgreSQL; only one succeeds. Repeated release is idempotent. Administrative adjustment locks the same inventory row.
+- A successful payment updates payment/order status but does not consume reserved stock. The reservation expiry service exists but is not wired to a scheduler; this needs a safe consumption and expiry lifecycle.
+- Coupon usage counts are checked but not serialized across concurrent customers. The checkout path also leaves cart items in place. A new customer submitting checkout before a cart exists receives HTTP 500 instead of a controlled validation error.
+- The simulated webhook accepts unsigned requests. Do not expose it as a real payment webhook on the public internet without proper authorization and provider signature verification.
+- The health endpoint reports app liveness only; database readiness needs a separate check.
+- Browser UI coverage is partial, as are admin management workflows. Full browser and production HTTPS checks are still required.
+- Large-catalogue performance and query-plan measurements remain pending.
 
-## Checkout/idempotency
+Tax and shipping are assumed zero. I chose a modular monolith rather than separate services to keep transaction boundaries clear. For a larger system, I would strengthen the payment/inventory lifecycle, add a worker for expiry/retries, and measure query performance before introducing caches or splitting services.
 
-Checkout locks the cart row, checks the global idempotency key, recalculates server prices, reserves stock, creates order/items/address snapshots/status history, and rolls back on failure. Duplicate checkout returns the existing order.
-
-## Payments
-
-The payment gateway is simulated. It is not a real financial transaction. Payment events use unique event identifiers and transactional processing. Repeated callbacks are processed once. Failure releases active reservations. Refunds use unique refund references and lock/reload payment state.
-
-## Security
-
-See [docs/SECURITY.md](docs/SECURITY.md). Session auth/CSRF, password hashing, role/object permissions, environment secrets, ORM input safety, secure cookies, and production placeholder rejection are configured.
-
-## Deployment
-
-Docker Compose local deployment is verified. Public deployment is blocked until verified cloud account/provider credentials exist. Do not invent URLs. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-
-## Known limitations
-
-- JWT is not implemented; secure session auth is used.
-- Frontend is a minimal responsive SPA and does not cover every required admin/customer flow.
-- Real Razorpay/Stripe integration is not implemented.
-- Public deployment URL/credentials are not available.
-- OpenAPI custom APIViews use explicit generic schema declarations; key request/response serializers are annotated. Two enum naming warnings remain.
-- Full production HTTPS/provider verification remains pending.
+Read the [audit notes](docs/PROJECT-AUDIT.md) and [deployment notes](docs/DEPLOYMENT.md) before treating the implementation as production-ready. The simulated payment pathway must not be used for real financial transactions.
