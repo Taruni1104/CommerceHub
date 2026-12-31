@@ -1,6 +1,6 @@
 # CommerceHub QA and test evidence
 
-The [QA workbook](CommerceHub_Test_Cases.xlsx) contains **64 automated methods**, 18 separately tracked exploratory/gap scenarios, and a Regression History tab recording the original findings and later retests. Do not add exploratory passes to the automated count.
+The [QA workbook](CommerceHub_Test_Cases.xlsx) contains **65 automated methods**, 18 separately tracked exploratory/gap scenarios, and a Regression History tab recording the original findings and later retests. Do not add exploratory passes to the automated count.
 
 ## Isolated test execution
 
@@ -8,8 +8,9 @@ The [QA workbook](CommerceHub_Test_Cases.xlsx) contains **64 automated methods**
 | --- | --- | --- |
 | Initial review, 31 Dec 2026 | `0f2861dfdb3137ba947d8e3ff305be3319bb93b4` | 49 passed, 0 failed/skipped; 16.909 s. Three subsequent exploratory failures. |
 | Follow-up reliability review, 31 Dec 2026 | `9844625b4f5797232f7a434f0c0cf32cf545ab72` | **64 passed**, 0 failures, errors or skips; 25.516 s, DB teardown verified. |
+| Address display security retest, 31 Dec 2026 | [`d274cc231afcdc06307d404530dd0385f680d3e1`](https://github.com/Taruni1104/CommerceHub/commit/d274cc231afcdc06307d404530dd0385f680d3e1) | **65 passed**, 0 failures, errors or skips; 23.884 s, isolated DB teardown verified. |
 
-Both runs used Python 3.12.16, Django 5.2.10 and PostgreSQL 16.2 in isolated test databases, with synthetic fixtures. The follow-up test suite added 15 methods in `common/tests/test_reliability.py`. No migration changes were required; the test DB was created, migrated and destroyed. Local HTTP entry-point checks passed; 163 static files collected and all three template JavaScript syntax checks passed. Two nonfatal OpenAPI enum naming warnings remain. Docker was unavailable for the independent rerun and the full browser and hosted deployment are still unverified.
+All three runs used Python 3.12.16, Django 5.2.10 and PostgreSQL 16.2 in isolated test databases, with synthetic fixtures. The reliability follow-up added 15 methods; a subsequent address-display fix added a sixteenth method in `common/tests/test_reliability.py`. No migration changes were required; the test DB was created, migrated and destroyed. Local HTTP entry-point checks passed; 163 static files collected and all three template JavaScript syntax checks passed. Two nonfatal OpenAPI enum naming warnings remain. Docker was unavailable for the independent rerun and the full browser and hosted deployment are still unverified. Chromium was unavailable; its download returned HTTP 403.
 
 ## Reproduce in a clean environment
 
@@ -32,7 +33,7 @@ The local test account must be able to create the test database. Never point thi
 
 ## Regression evidence
 
-The 15 added tests cover paid stock consumption and expiry, callback replay conflict, late success rejection, simulated HMAC signature validation, cart clearing and cartless validation, paid cancellation, database readiness, real concurrent coupon usage, admin customer and coupon management, reset-email token usability, login CSRF, long idempotency keys, and local HTTP entry-point and anonymous admin access. The original 49 tests, including real PostgreSQL two-thread final-unit reservation, all still passed.
+The 15 added tests cover paid stock consumption and expiry, callback replay conflict, late success rejection, simulated HMAC signature validation, cart clearing and cartless validation, paid cancellation, database readiness, real concurrent coupon usage, admin customer and coupon management, reset-email token usability, login CSRF, long idempotency keys, and local HTTP entry-point and anonymous admin access. The original 49 tests, including real PostgreSQL two-thread final-unit reservation, all still passed. REG-16 verifies that customer address text is preserved in the REST API but escaped in the HTML template. An independent Node run of the actual rendering function produced escaped text in a mock HTML sink; this is not a browser E2E test.
 
 The three initial exploratory failures are now fixed and verified, rather than still being marked failed:
 
