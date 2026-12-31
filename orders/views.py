@@ -106,6 +106,11 @@ class OrderStatusView(APIView):
         serializer.is_valid(raise_exception=True)
         try:
             order = Order.objects.get(pk=order_id)
+            if serializer.validated_data["status"] in {Order.Status.CONFIRMED, Order.Status.PAYMENT_FAILED, Order.Status.REFUNDED}:
+                raise CheckoutError("Payment-related statuses are set by the payment service.")
+            if serializer.validated_data["status"] == Order.Status.CANCELLED:
+                order = cancel_order(order=order, actor=request.user)
+                return Response(OrderSerializer(order).data)
             order = change_order_status(
                 order=order,
                 to_status=serializer.validated_data["status"],

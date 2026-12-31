@@ -99,3 +99,10 @@ class AddressSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
+
+
+class CustomerManagementSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ("id", "username", "email", "first_name", "last_name", "is_active")
+        read_only_fields = ("id", "username", "email", "first_name", "last_name")

@@ -26,28 +26,30 @@ def reserve_stock(
 
     existing = StockReservation.objects.filter(reservation_key=reservation_key).first()
     if existing:
-        if existing.product_id != product.pk or existing.quantity != quantity:
+        if (existing.product_id != product.pk or existing.quantity != quantity
+                or existing.user_id != getattr(user, "pk", None)
+                or existing.order_id != getattr(order, "pk", None)):
             raise ValueError("Reservation key was already used for a different reservation.")
         return existing
 
     try:
         try:
             inventory = (
-                Inventory.objects.select_for_update()
+                Inventory.objects.select_for_update(of=("self",))
                 .select_related("product")
                 .get(product=product)
             )
         except Inventory.DoesNotExist:
             inventory, _ = Inventory.objects.get_or_create(product=product)
             inventory = (
-                Inventory.objects.select_for_update()
+                Inventory.objects.select_for_update(of=("self",))
                 .select_related("product")
                 .get(pk=inventory.pk)
             )
     except Inventory.DoesNotExist:
         inventory, _ = Inventory.objects.get_or_create(product=product)
         inventory = (
-            Inventory.objects.select_for_update()
+            Inventory.objects.select_for_update(of=("self",))
             .select_related("product")
             .get(pk=inventory.pk)
         )
@@ -69,7 +71,9 @@ def reserve_stock(
             )
     except IntegrityError:
         existing = StockReservation.objects.get(reservation_key=reservation_key)
-        if existing.product_id != product.pk or existing.quantity != quantity:
+        if (existing.product_id != product.pk or existing.quantity != quantity
+                or existing.user_id != getattr(user, "pk", None)
+                or existing.order_id != getattr(order, "pk", None)):
             raise ValueError("Reservation key was already used for a different reservation.")
         return existing
     Inventory.objects.filter(pk=inventory.pk).update(reserved=F("reserved") + quantity)
@@ -79,7 +83,7 @@ def reserve_stock(
 @transaction.atomic
 def release_stock(reservation: StockReservation) -> bool:
     locked = (
-        StockReservation.objects.select_for_update()
+        StockReservation.objects.select_for_update(of=("self",))
         .select_related("product")
         .get(pk=reservation.pk)
     )
@@ -97,16 +101,46 @@ def release_stock(reservation: StockReservation) -> bool:
 
 
 @transaction.atomic
+def consume_stock(reservation: StockReservation, *, actor) -> bool:
+    locked = StockReservation.objects.select_for_update().get(pk=reservation.pk)
+    if locked.status == StockReservation.Status.CONSUMED:
+        return False
+    if locked.status != StockReservation.Status.ACTIVE:
+        raise InsufficientStockError("Reservation is no longer active.")
+    inventory = Inventory.objects.select_for_update().get(product_id=locked.product_id)
+    previous = inventory.on_hand
+    inventory.on_hand -= locked.quantity
+    inventory.reserved -= locked.quantity
+    inventory.save(update_fields=["on_hand", "reserved", "updated_at"])
+    locked.status = StockReservation.Status.CONSUMED
+    locked.save(update_fields=["status"])
+    InventoryMovement.objects.create(
+        inventory=inventory, actor=actor, quantity_change=-locked.quantity,
+        previous_on_hand=previous, resulting_on_hand=inventory.on_hand,
+        reason="Stock consumed by successful simulated payment."
+    )
+    return True
+
+
+@transaction.atomic
 def expire_stock_reservations(now=None) -> int:
     now = now or timezone.now()
     expired = 0
-    reservations = (
-        StockReservation.objects.select_for_update()
-        .filter(status=StockReservation.Status.ACTIVE, expires_at__lte=now)
-        .select_related("product")
-    )
-    for reservation in reservations:
-        inventory = Inventory.objects.select_for_update().get(product=reservation.product)
+    from orders.models import Order
+    from orders.services import change_order_status
+    candidates = list(StockReservation.objects.filter(
+        status=StockReservation.Status.ACTIVE, expires_at__lte=now
+    ).values_list("pk", "order_id").order_by("order_id", "pk"))
+    for pk, order_id in candidates:
+        # Order -> reservation -> inventory is shared with payment and cancellation.
+        order = Order.objects.select_for_update().get(pk=order_id) if order_id else None
+        reservation = StockReservation.objects.select_for_update().get(pk=pk)
+        if reservation.status != StockReservation.Status.ACTIVE or reservation.expires_at > now:
+            continue
+        if order and order.status not in {Order.Status.PENDING, Order.Status.PAYMENT_FAILED}:
+            # Do not return stock tied to a confirmed/paid historical order.
+            continue
+        inventory = Inventory.objects.select_for_update().get(product_id=reservation.product_id)
         Inventory.objects.filter(pk=inventory.pk).update(
             reserved=F("reserved") - reservation.quantity
         )
@@ -114,6 +148,14 @@ def expire_stock_reservations(now=None) -> int:
         reservation.released_at = now
         reservation.save(update_fields=["status", "released_at"])
         expired += 1
+        if order and order.status == Order.Status.PENDING:
+            from payments.models import Payment
+            Payment.objects.filter(order=order, status=Payment.Status.PENDING).update(status=Payment.Status.FAILED, updated_at=timezone.now())
+            change_order_status(order=order, to_status=Order.Status.PAYMENT_FAILED, actor=order.user, reason="Stock reservation expired.")
+            # Expire the complete order reservation group, not just one line.
+            for other in order.stock_reservations.filter(status=StockReservation.Status.ACTIVE).order_by("product_id"):
+                if release_stock(other):
+                    expired += 1
     return expired
 
 
@@ -132,14 +174,14 @@ def adjust_stock(
 
     try:
         inventory = (
-            Inventory.objects.select_for_update()
+            Inventory.objects.select_for_update(of=("self",))
             .select_related("product")
             .get(product=product)
         )
     except Inventory.DoesNotExist:
         inventory, _ = Inventory.objects.get_or_create(product=product)
         inventory = (
-            Inventory.objects.select_for_update()
+            Inventory.objects.select_for_update(of=("self",))
             .select_related("product")
             .get(pk=inventory.pk)
         )

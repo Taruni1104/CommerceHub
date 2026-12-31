@@ -1,3 +1,7 @@
+import hashlib
+import hmac
+
+from django.conf import settings
 from rest_framework import status, viewsets
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -91,6 +95,11 @@ class PaymentWebhookView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
+        # Mock gateway callbacks use a separate server-side HMAC secret.
+        secret = settings.SIMULATED_WEBHOOK_SECRET
+        signature = request.headers.get("X-CommerceHub-Signature", "")
+        if not secret or not hmac.compare_digest(signature, hmac.new(secret.encode(), request.body, hashlib.sha256).hexdigest()):
+            return Response({"detail": "Invalid callback signature."}, status=status.HTTP_403_FORBIDDEN)
         serializer = PaymentWebhookSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:

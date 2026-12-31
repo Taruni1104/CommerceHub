@@ -44,7 +44,7 @@
     <h2>Orders</h2>
     <button onclick="loadAdminOrders()">Load orders</button>
     <input id="adminOrderId" type="number" placeholder="Order ID" aria-label="Order ID">
-    <select id="adminOrderStatus" aria-label="Order status"><option>confirmed</option><option>processing</option><option>shipped</option><option>delivered</option><option>cancelled</option></select>
+    <select id="adminOrderStatus" aria-label="Order status"><option>processing</option><option>shipped</option><option>delivered</option><option>cancelled</option></select>
     <button onclick="setOrderStatus()">Set status</button>
     <div id="adminOrders"></div>
   </div>
@@ -62,12 +62,38 @@
     <a href="/api/admin/reports/orders/csv/" target="_blank">Download order CSV</a>
     <div id="reports"></div>
   </div>
+  <div class="card">
+    <h2>Customers</h2><input id="customerSearch" aria-label="Search customers" placeholder="Search customers"><button onclick="loadCustomers()">Search</button>
+    <div id="customerList"></div>
+    <input id="customerId" type="number" aria-label="Customer ID" placeholder="Customer ID">
+    <select id="customerActive" aria-label="Account status"><option value="true">Active</option><option value="false">Inactive</option></select>
+    <button onclick="setCustomerActive()">Update account</button>
+  </div>
+  <div class="card">
+    <h2>Coupons</h2><button onclick="loadCoupons()">Load coupons</button><div id="couponList"></div>
+    <input id="couponId" type="number" aria-label="Existing coupon ID" placeholder="Existing ID (optional)">
+    <input id="couponCode" aria-label="Coupon code" placeholder="Code">
+    <label>Start<input id="couponStart" type="datetime-local"></label>
+    <label>Expiry<input id="couponEnd" type="datetime-local"></label>
+    <select id="couponType" aria-label="Discount type"><option value="fixed">Fixed</option><option value="percentage">Percentage</option></select>
+    <input id="couponValue" type="number" step=".01" aria-label="Discount" placeholder="Discount">
+    <input id="couponMinimum" type="number" step=".01" aria-label="Minimum order" placeholder="Minimum order">
+    <input id="couponLimit" type="number" aria-label="Usage limit" placeholder="Usage limit (optional)">
+    <button onclick="saveCoupon()">Create / update</button><button onclick="deactivateCoupon()">Deactivate coupon</button>
+  </div>
+  <div class="card">
+    <h2>Full simulated refund</h2>
+    <input id="refundPaymentId" type="number" aria-label="Payment ID" placeholder="Payment ID">
+    <input id="refundAmount" type="number" step=".01" aria-label="Full refund amount" placeholder="Full amount">
+    <input id="refundReference" aria-label="Refund reference" placeholder="Unique refund reference">
+    <button onclick="refundOrder()">Refund</button>
+  </div>
 </section>
 {% endblock %}
 {% block scripts %}
 <script>
 const $ = id => document.getElementById(id);
-async function loadDashboard(){ try { const d=await api("/api/admin/dashboard/"); dashboard.innerHTML=`<div class="grid">`+Object.entries(d.metrics).map(([k,v])=>`<div class="card"><b>${k}</b><br>${v}</div>`).join("")+`</div><h3>Recent orders</h3>`+(d.recent_orders||[]).map(o=>`${o.order_number} ${o.status} ${o.total}`).join("<br>"); } catch(e){show(e.message);} }
+async function loadDashboard(){ try { const d=await api("/api/admin/dashboard/"); dashboard.innerHTML=`<div class="grid">`+Object.entries(d.metrics).map(([k,v])=>`<div class="card"><b>${escapeHtml(k)}</b><br>${escapeHtml(v)}</div>`).join("")+`</div><h3>Recent orders</h3>`+(d.recent_orders||[]).map(o=>`${escapeHtml(o.order_number)} ${escapeHtml(o.status)} ${escapeHtml(o.total)}`).join("<br>"); } catch(e){show(e.message);} }
 async function createCategory(){ try { await api("/api/categories/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({name:categoryName.value,slug:categorySlug.value,active:true})}); show("Category created."); } catch(e){show(e.message);} }
 async function createProduct(){ try { await api("/api/products/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({name:productName.value,sku:productSku.value,category:Number(productCategory.value),price:productPrice.value,active:true})}); show("Product created."); } catch(e){show(e.message);} }
 async function updateProduct(){ try { await api("/api/products/"+Number(productUpdateId.value)+"/",{method:"PATCH",headers:{'Content-Type':'application/json'},body:JSON.stringify({price:productUpdatePrice.value,active:productUpdateActive.value==="true"})}); show("Product updated."); } catch(e){show(e.message);} }
@@ -75,10 +101,16 @@ async function deactivateProduct(){ try { await api("/api/products/"+Number(prod
 async function updateCategory(){ try { await api("/api/categories/"+Number(categoryUpdateId.value)+"/",{method:"PATCH",headers:{'Content-Type':'application/json'},body:JSON.stringify({name:categoryUpdateName.value,slug:categoryUpdateSlug.value,active:categoryUpdateActive.value==="true"})}); show("Category updated."); } catch(e){show(e.message);} }
 async function deactivateCategory(){ try { await api("/api/categories/"+Number(categoryUpdateId.value)+"/",{method:"DELETE"}); show("Category deactivated."); } catch(e){show(e.message);} }
 async function adjustInventory(){ try { const d=await api("/api/admin/inventory/adjust/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({product:Number(inventoryProduct.value),quantity_change:Number(inventoryChange.value),reason:inventoryReason.value})}); show("Inventory adjusted: "+d.on_hand+" on hand."); loadInventory(); } catch(e){show(e.message);} }
-async function loadInventory(){ try { const d=await api("/api/admin/inventory/"); inventory.innerHTML=d.results?.length?d.results.map(i=>`${i.product_sku}: on hand ${i.on_hand}, reserved ${i.reserved}, available ${i.available}`).join("<br>"):"No inventory."; } catch(e){show(e.message);} }
-async function loadAdminOrders(){ try { const d=await api("/api/orders/"); adminOrders.innerHTML=d.results?.length?d.results.map(o=>`${o.id}: ${o.order_number} ${o.status} ${o.total}`).join("<br>"):"No orders."; } catch(e){show(e.message);} }
+async function loadInventory(){ try { const d=await api("/api/admin/inventory/"); inventory.innerHTML=d.results?.length?d.results.map(i=>`${escapeHtml(i.product_sku)}: on hand ${escapeHtml(i.on_hand)}, reserved ${escapeHtml(i.reserved)}, available ${escapeHtml(i.available)}`).join("<br>"):"No inventory."; } catch(e){show(e.message);} }
+async function loadAdminOrders(){ try { const d=await api("/api/orders/"); adminOrders.innerHTML=d.results?.length?d.results.map(o=>`${escapeHtml(o.id)}: ${escapeHtml(o.order_number)} ${escapeHtml(o.status)} ${escapeHtml(o.total)}`).join("<br>"):"No orders."; } catch(e){show(e.message);} }
 async function setOrderStatus(){ try { await api("/api/orders/"+Number(adminOrderId.value)+"/status/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({status:adminOrderStatus.value,reason:"Admin UI update"})}); show("Order status updated."); loadAdminOrders(); } catch(e){show(e.message);} }
-async function loadPayments(){ try { const d=await api("/api/payments/"); payments.innerHTML=d.results?.length?d.results.map(p=>`${p.id}: ${p.transaction_reference} ${p.status} ${p.amount}`).join("<br>"):"No payments."; } catch(e){show(e.message);} }
-async function loadReport(name){ try { const d=await api("/api/admin/reports/"+name+"/"); reports.innerHTML=d.length?JSON.stringify(d,null,2):"No report data."; } catch(e){show(e.message);} }
+async function loadPayments(){ try { const d=await api("/api/payments/"); payments.innerHTML=d.results?.length?d.results.map(p=>`${escapeHtml(p.id)}: ${escapeHtml(p.transaction_reference)} ${escapeHtml(p.status)} ${escapeHtml(p.amount)}`).join("<br>"):"No payments."; } catch(e){show(e.message);} }
+async function loadReport(name){ try { const d=await api("/api/admin/reports/"+name+"/"); reports.textContent=d.length?JSON.stringify(d,null,2):"No report data."; } catch(e){show(e.message);} }
+async function loadCustomers(){ try { const d=await api("/api/admin/customers/?search="+encodeURIComponent(customerSearch.value)); customerList.textContent=d.results.map(c=>c.id+": "+c.username+" ("+(c.is_active?"active":"inactive")+")").join(" | ")||"No customers."; } catch(e){show(e.message);} }
+async function setCustomerActive(){ try { await api("/api/admin/customers/"+Number(customerId.value)+"/",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({is_active:customerActive.value==="true"})}); await loadCustomers(); } catch(e){show(e.message);} }
+async function loadCoupons(){ try { const d=await api("/api/admin/coupons/"); couponList.textContent=d.results.map(c=>c.id+": "+c.code+" ("+(c.active?"active":"inactive")+")").join(" | ")||"No coupons."; } catch(e){show(e.message);} }
+async function saveCoupon(){ try { const data={code:couponCode.value,start_at:new Date(couponStart.value).toISOString(),expires_at:new Date(couponEnd.value).toISOString(),discount_type:couponType.value,discount_value:couponValue.value,minimum_order_value:couponMinimum.value||"0",usage_limit:couponLimit.value?Number(couponLimit.value):null}; await api("/api/admin/coupons/"+(couponId.value?Number(couponId.value)+"/":""),{method:couponId.value?"PATCH":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)}); await loadCoupons(); } catch(e){show(e.message);} }
+async function deactivateCoupon(){ try { await api("/api/admin/coupons/"+Number(couponId.value)+"/",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:false})}); await loadCoupons(); } catch(e){show(e.message);} }
+async function refundOrder(){ try { if(!confirm("Simulate the full refund? No real money moves."))return; await api("/api/payments/"+Number(refundPaymentId.value)+"/refund/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({amount:refundAmount.value,refund_reference:refundReference.value})}); await loadPayments(); } catch(e){show(e.message);} }
 </script>
 {% endblock %}

@@ -3,6 +3,9 @@ from django.contrib.auth.forms import PasswordResetForm
 from django.contrib.auth.tokens import default_token_generator
 from django.utils.http import urlsafe_base64_decode
 from django.utils.encoding import force_str
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import csrf_protect
+from django.db import transaction
 from rest_framework import status, viewsets
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -35,6 +38,7 @@ class RegisterView(APIView):
 
 
 @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+@method_decorator(csrf_protect, name='dispatch')
 class LoginView(APIView):
     permission_classes = [AllowAny]
 
@@ -72,11 +76,13 @@ class ProfileView(APIView):
     def get(self, request):
         return Response(UserSerializer(request.user).data)
 
+    @transaction.atomic
     def patch(self, request):
         user_serializer = UserSerializer(request.user, data=request.data, partial=True)
         user_serializer.is_valid(raise_exception=True)
         user_serializer.save()
-        profile = request.user.profile
+        from .models import UserProfile
+        profile, _ = UserProfile.objects.get_or_create(user=request.user)
         profile_serializer = ProfileSerializer(profile, data=request.data, partial=True)
         profile_serializer.is_valid(raise_exception=True)
         profile_serializer.save()
@@ -162,3 +168,20 @@ class AddressViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
+
+
+from rest_framework import filters, mixins
+from common.permissions import IsAdminOrSuperAdmin
+from .serializers import CustomerManagementSerializer
+
+
+class CustomerManagementViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
+                                mixins.UpdateModelMixin, viewsets.GenericViewSet):
+    """Admin may deactivate/reactivate customers, never promote or edit another admin."""
+    permission_classes = [IsAdminOrSuperAdmin]
+    serializer_class = CustomerManagementSerializer
+    queryset = User.objects.filter(role=User.Role.CUSTOMER).order_by("id")
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ["username", "email", "first_name", "last_name"]
+    ordering_fields = ["id", "username", "is_active"]
+    http_method_names = ["get", "patch", "head", "options"]
