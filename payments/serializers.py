@@ -13,6 +13,8 @@ class PaymentSerializer(serializers.ModelSerializer):
             "order",
             "order_number",
             "transaction_reference",
+            "provider",
+            "gateway_payment_id",
             "amount",
             "status",
             "created_at",
@@ -55,3 +57,10 @@ class RefundSerializer(serializers.ModelSerializer):
 class RefundCreateSerializer(serializers.Serializer):
     refund_reference = serializers.CharField(max_length=100)
     amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
+
+
+class RazorpayVerifySerializer(serializers.Serializer):
+    order = serializers.IntegerField()
+    razorpay_order_id = serializers.CharField(max_length=100)
+    razorpay_payment_id = serializers.CharField(max_length=100)
+    razorpay_signature = serializers.RegexField(r"^[a-fA-F0-9]{64}$", max_length=64)
