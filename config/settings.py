@@ -15,6 +15,13 @@ ALLOWED_HOSTS = [
     if host.strip()
 ]
 
+# Render supplies the service hostname; trust only that exact HTTPS origin.
+render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+if render_host and render_host.endswith(".onrender.com") and "/" not in render_host and ":" not in render_host:
+    ALLOWED_HOSTS.append(render_host)
+else:
+    render_host = ""
+
 # Railway's internal probe uses this hostname; application domains are explicitly configured.
 if os.getenv("RAILWAY_ENVIRONMENT") and "healthcheck.railway.app" not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append("healthcheck.railway.app")
@@ -64,6 +71,9 @@ if PAYMENT_PROVIDER == "razorpay" and (not RAZORPAY_KEY_ID.startswith("rzp_test_
     raise ImproperlyConfigured("Razorpay TEST MODE credentials are required.")
 SIMULATED_WEBHOOK_SECRET = os.getenv("SIMULATED_WEBHOOK_SECRET", "")
 CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if origin.strip()]
+
+if render_host:
+    CSRF_TRUSTED_ORIGINS.append(f"https://{render_host}")
 
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
@@ -144,7 +154,7 @@ EMAIL_TIMEOUT = int(os.getenv("DJANGO_EMAIL_TIMEOUT", "10"))
 if EMAIL_USE_SSL and EMAIL_USE_TLS:
     raise ImproperlyConfigured("Email TLS and SSL are mutually exclusive.")
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
-EMAIL_PUBLIC_ORIGIN = os.getenv("EMAIL_PUBLIC_ORIGIN", "").rstrip("/")
+EMAIL_PUBLIC_ORIGIN = os.getenv("EMAIL_PUBLIC_ORIGIN", f"https://{render_host}" if render_host else "").rstrip("/")
 if EMAIL_PUBLIC_ORIGIN:
     origin = urlparse(EMAIL_PUBLIC_ORIGIN)
     if origin.scheme not in ({"http", "https"} if DEBUG else {"https"}) or not origin.hostname or origin.path or origin.query or origin.fragment or origin.username or origin.password:
