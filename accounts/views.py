@@ -1,5 +1,10 @@
+from django.conf import settings
+from urllib.parse import urlparse
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.forms import PasswordResetForm
+from django.core.mail import EmailMultiAlternatives
+from django.template.loader import render_to_string
+import logging
 from django.contrib.auth.tokens import default_token_generator
 from django.utils.http import urlsafe_base64_decode
 from django.utils.encoding import force_str
@@ -109,6 +114,17 @@ class PasswordChangeView(APIView):
         return Response({"detail": "Password changed."})
 
 
+class SafePasswordResetForm(PasswordResetForm):
+    def send_mail(self, subject_template_name, email_template_name, context, from_email, to_email, html_email_template_name=None):
+        subject = "".join(render_to_string(subject_template_name, context).splitlines())
+        body = render_to_string(email_template_name, context)
+        try:
+            EmailMultiAlternatives(subject, body, from_email, [to_email]).send()
+        except Exception:
+            # Never include provider response, credentials, recipient address or token in application logs.
+            logging.getLogger(__name__).warning("Password reset email provider unavailable.")
+
+
 @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class PasswordResetRequestView(APIView):
     permission_classes = [AllowAny]
@@ -116,14 +132,15 @@ class PasswordResetRequestView(APIView):
     def post(self, request):
         serializer = PasswordResetRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        form = PasswordResetForm({"email": serializer.validated_data["email"]})
-        if form.is_valid():
+        form = SafePasswordResetForm({"email": serializer.validated_data["email"]})
+        if form.is_valid() and (settings.DEBUG or settings.EMAIL_PUBLIC_ORIGIN):
             form.save(
                 request=request,
-                use_https=request.is_secure(),
+                domain_override=urlparse(settings.EMAIL_PUBLIC_ORIGIN).netloc if settings.EMAIL_PUBLIC_ORIGIN else None,
+                use_https=True if settings.EMAIL_PUBLIC_ORIGIN.startswith("https://") else request.is_secure(),
                 email_template_name="registration/password_reset_email.html",
             )
-        return Response({"detail": "If the email exists, a reset link was sent."})
+        return Response({"detail": "If the email exists, a reset link will be sent when email delivery is available."})
 
 
 @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
