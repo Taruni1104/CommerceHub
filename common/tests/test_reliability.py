@@ -1,3 +1,4 @@
+from django.test import override_settings
 import hashlib
 import hmac
 import json
@@ -39,6 +40,7 @@ def product_fixture(stock=1):
     return product
 
 
+@override_settings(PAYMENT_PROVIDER="mock")
 class ReliabilityTests(TestCase):
     def setUp(self):
         self.user, self.address = buyer("regbuyer")
@@ -198,7 +200,7 @@ class AdminManagementTests(TestCase):
 
 
 class AuthenticationSecurityTests(TestCase):
-    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend", EMAIL_PUBLIC_ORIGIN="https://commerce.example.test")
     def test_password_reset_email_contains_usable_token(self):
         from django.core import mail
         from urllib.parse import urlparse, parse_qs
@@ -206,7 +208,7 @@ class AuthenticationSecurityTests(TestCase):
         client = APIClient()
         self.assertEqual(client.post("/api/auth/password/reset/", {"email": user.email}, format="json").status_code, 200)
         link = next(line for line in mail.outbox[0].body.splitlines() if "uid=" in line)
-        query = parse_qs(urlparse(link).query)
+        query = parse_qs(urlparse(link).fragment)
         response = client.post("/api/auth/password/reset/confirm/", {"uid": query["uid"][0], "token": query["token"][0], "new_password": "BrandNewSyntheticPass!456"}, format="json")
         self.assertEqual(response.status_code, 200)
         user.refresh_from_db()
