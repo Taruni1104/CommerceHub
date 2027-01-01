@@ -54,8 +54,10 @@
     <button onclick="checkout()">Checkout</button>
     <input id="paymentOrder" type="number" placeholder="Order ID" aria-label="Order ID">
     <button onclick="initiatePayment()">Initiate payment</button>
+    {% if payment_provider == "razorpay" %}<p>Razorpay TEST mode only. No real money is charged.</p>{% endif %}
+    {% if payment_provider == "mock" %}
     <select id="paymentStatus" aria-label="Payment result"><option value="succeeded">Success</option><option value="failed">Failure</option></select>
-    <button onclick="simulatePayment()">Simulate result</button>
+    <button onclick="simulatePayment()">Simulate result</button>{% endif %}
     <div id="payment"></div>
   </div>
   <div class="card">
@@ -72,7 +74,7 @@
     <input id="resetEmail" type="email" placeholder="Email" aria-label="Reset email">
     <button onclick="requestReset()">Send reset link</button>
     <input id="resetUid" placeholder="Reset UID" aria-label="Reset UID">
-    <input id="resetToken" placeholder="Reset token" aria-label="Reset token">
+    <input id="resetToken" type="password" autocomplete="off" placeholder="Reset token" aria-label="Reset token">
     <input id="resetPassword" type="password" placeholder="New password" aria-label="Reset password">
     <button onclick="confirmReset()">Reset password</button>
     <input id="oldPassword" type="password" placeholder="Current password" aria-label="Current password">
@@ -91,13 +93,40 @@ async function loadProfile(){ try { const d=await api("/api/auth/profile/"); fir
 async function saveProfile(){ try { await api("/api/auth/profile/",{method:"PATCH",headers:{'Content-Type':'application/json'},body:JSON.stringify({first_name:firstName.value,phone:phone.value})}); show("Profile saved."); } catch(e){show(e.message);} }
 async function loadAddresses(){ try { const d=await api("/api/auth/addresses/"); addresses.innerHTML=d.results?.length?d.results.map(a=>`<div>${escapeHtml(a.id)}: ${escapeHtml(a.line1)}, ${escapeHtml(a.city)}</div>`).join(""):"No addresses."; } catch(e){show(e.message);} }
 async function createAddress(){ try { await api("/api/auth/addresses/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({line1:addressLine.value,city:addressCity.value,state:addressState.value,postal_code:addressPostal.value,country:addressCountry.value})}); show("Address added."); loadAddresses(); } catch(e){show(e.message);} }
-async function loadProducts(){ try { const d=await api("/api/products/?search="+encodeURIComponent(search.value)); products.innerHTML=d.results?.length?d.results.map(p=>`<div><b>${escapeHtml(p.name)}</b> ${escapeHtml(p.price)} <button onclick="addItem(${escapeHtml(p.id)})">Add</button></div>`).join(""):"No products."; } catch(e){show(e.message);} }
+async function loadProducts(){ try { const d=await api("/api/products/?search="+encodeURIComponent(search.value)); products.replaceChildren();if(!d.results?.length){products.textContent="No products.";return;}for(const product of d.results){const row=document.createElement("div");const image=product.images?.[0];if(image){const url=new URL(image.image,location.origin);if(url.origin===location.origin&&url.pathname.startsWith("/media/products/")){const img=document.createElement("img");img.src=url.href;img.alt=image.alt_text||product.name;img.width=96;img.height=96;img.style.objectFit="cover";row.append(img);}}const name=document.createElement("b");name.textContent=product.name;const button=document.createElement("button");button.textContent="Add";button.onclick=()=>addItem(product.id);row.append(name," "+product.price+" ",button);products.append(row);} } catch(e){show(e.message);} }
 async function addItem(id){ try { await api("/api/cart/items/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({product:id,quantity:1})}); show("Added."); loadCart(); } catch(e){show(e.message);} }
 async function loadCart(){ try { const d=await api("/api/cart/"); cart.innerHTML=`Subtotal ${escapeHtml(d.subtotal)} Discount ${escapeHtml(d.discount)} Total ${escapeHtml(d.total)}<br>`+(d.items?.length?d.items.map(i=>`${escapeHtml(i.id)}: ${escapeHtml(i.product_name)} x ${escapeHtml(i.quantity)}`).join("<br>"):"Cart is empty."); } catch(e){show(e.message);} }
 async function applyCoupon(){ try { const d=await api("/api/cart/coupon/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({code:couponCode.value})}); show("Coupon applied."); loadCart(); } catch(e){show(e.message);} }
 async function removeCoupon(){ try { await api("/api/cart/coupon/",{method:"DELETE"}); show("Coupon removed."); loadCart(); } catch(e){show(e.message);} }
 async function checkout(){ try { const d=await api("/api/checkout/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({idempotency_key:"ui-"+Date.now(),billing_address:Number(billing.value),shipping_address:Number(shipping.value)})}); show("Order "+d.order_number+" created."); paymentOrder.value=d.id; loadOrders(); loadCart(); } catch(e){show(e.message);} }
-async function initiatePayment(){ try { const d=await api("/api/payments/initiate/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({order:Number(paymentOrder.value)})}); payment.textContent="Payment "+d.transaction_reference+" "+d.status; } catch(e){show(e.message);} }
+let pendingVerification = null;
+async function verifyRazorpay(order, result){
+    pendingVerification={order,razorpay_order_id:result.razorpay_order_id,razorpay_payment_id:result.razorpay_payment_id,razorpay_signature:result.razorpay_signature};
+    try {
+        const d=await api("/api/payments/razorpay/verify/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pendingVerification)});
+        payment.textContent=d.status==="succeeded"?"Test payment captured and order confirmed.":d.status==="review"?"Captured; reservation expired. Administrator reconciliation required.":"Payment "+d.status;
+        pendingVerification=null;loadOrders();
+    } catch(e) {payment.textContent="Verification pending: "+e.message+" Click Initiate payment again to retry verification.";}
+}
+async function loadRazorpay(){
+    if(window.Razorpay)return;
+    await new Promise((resolve,reject)=>{const script=document.createElement("script");script.src="https://checkout.razorpay.com/v1/checkout.js";script.onload=resolve;script.onerror=()=>reject(new Error("Razorpay checkout could not load."));document.head.append(script);});
+}
+async function initiatePayment(){
+    try {
+        const order=Number(paymentOrder.value);
+        if(pendingVerification && pendingVerification.order===order){await verifyRazorpay(order,pendingVerification);return;}
+        const d=await api("/api/payments/initiate/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({order})});
+        payment.textContent="Payment "+d.transaction_reference+" "+d.status;
+        if(d.checkout && d.status==="pending"){
+            if(!d.checkout.key.startsWith("rzp_test_"))throw new Error("Only test checkout is supported.");
+            await loadRazorpay();
+            const checkout=new window.Razorpay({...d.checkout,handler:result=>verifyRazorpay(order,result),modal:{ondismiss:()=>{payment.textContent="Checkout dismissed. Payment is not confirmed.";}}});
+            checkout.on("payment.failed",()=>{payment.textContent="Payment failed at provider. Retry this order before stock reservation expires.";});
+            checkout.open();
+        }
+    } catch(e){show(e.message);}
+}
 async function simulatePayment(){ try { const d=await api("/api/payments/simulate/",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({order:Number(paymentOrder.value),status:paymentStatus.value,event_identifier:"ui-"+Date.now()})}); payment.textContent="Payment "+d.payment.status+" event processed "+d.event_processed; loadOrders(); } catch(e){show(e.message);} }
 async function loadOrders(){ try { const d=await api("/api/orders/"); orders.innerHTML=d.results?.length?d.results.map(o=>`<div>${escapeHtml(o.id)}: ${escapeHtml(o.order_number)} ${escapeHtml(o.status)} ${escapeHtml(o.total)}</div>`).join(""):"No orders."; } catch(e){show(e.message);} }
 async function loadOrderDetail(){ try { const d=await api("/api/orders/"+Number(orderDetailId.value)+"/"); orderDetail.innerHTML=`<b>${escapeHtml(d.order_number)}</b> ${escapeHtml(d.status)} ${escapeHtml(d.total)}<br>`+(d.items||[]).map(i=>`${escapeHtml(i.product_name_snapshot)} x ${escapeHtml(i.quantity)} ${escapeHtml(i.final_total_snapshot)}`).join("<br>"); } catch(e){show(e.message);} }
@@ -105,8 +134,9 @@ async function cancelOrder(){ try { const d=await api("/api/orders/"+Number(orde
 loadProducts();
 async function updateCartItem(){ try { await api("/api/cart/items/"+Number(cartItemId.value)+"/",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({quantity:Number(cartItemQuantity.value)})}); await loadCart(); } catch(e){show(e.message);} }
 async function deleteCartItem(){ try { await api("/api/cart/items/"+Number(cartItemId.value)+"/",{method:"DELETE"}); await loadCart(); } catch(e){show(e.message);} }
-const resetQuery=new URLSearchParams(window.location.search);
+const resetQuery=new URLSearchParams(window.location.hash.slice(1));
 resetUid.value=resetQuery.get("uid")||""; resetToken.value=resetQuery.get("token")||"";
+if(resetUid.value||resetToken.value)history.replaceState(null,"",location.pathname);
 async function requestReset(){ try {const d=await api("/api/auth/password/reset/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:resetEmail.value})});show(d.detail);}catch(e){show(e.message);} }
 async function confirmReset(){ try {const d=await api("/api/auth/password/reset/confirm/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uid:resetUid.value,token:resetToken.value,new_password:resetPassword.value})}); resetToken.value=""; resetUid.value=""; resetPassword.value=""; history.replaceState(null,"",location.pathname);show(d.detail);}catch(e){show(e.message);} }
 async function changePassword(){ try {const d=await api("/api/auth/password/change/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({old_password:oldPassword.value,new_password:newPassword.value})}); oldPassword.value="";newPassword.value="";show(d.detail+" Please sign in again.");}catch(e){show(e.message);} }

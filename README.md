@@ -2,7 +2,7 @@
 
 CommerceHub is a small e-commerce management platform built with Django and Django REST Framework. I wanted the backend to do more than simply create and display records: the difficult parts are keeping stock consistent, making sure a customer cannot read another customer's data, and handling the same checkout or payment event more than once.
 
-The customer interface supports the catalogue, cart, checkout and simulated payment flow. The administrative interface provides catalogue and stock operations, order information and database-backed reporting. This is a working backend prototype rather than a production payment service.
+The customer interface supports the catalogue, cart, checkout and Razorpay test-mode or explicitly enabled mock payment flow. The administrative interface provides catalogue and stock operations, order information and database-backed reporting. The provider integration rejects live-mode keys; this is an assignment/test system, not a real-money payment service.
 
 ## Technology
 
@@ -20,7 +20,7 @@ The customer interface supports the catalogue, cart, checkout and simulated paym
 - [Architecture and modules](docs/ARCHITECTURE.md) — how requests move through the application.
 - [Database design and ER diagram](docs/DATABASE-DESIGN.md) — model relationships and constraints.
 - [Data flow and order lifecycle](docs/DATA-FLOW.md) — checkout, inventory, payment and admin workflows.
-- [QA test case workbook (.xlsx)](docs/CommerceHub_Test_Cases.xlsx) — 65 automated cases, 18 exploratory cases and a regression history sheet with priorities, steps, expected outcome, observed result and evidence. Download the workbook to filter and review it.
+- [QA test case workbook (.xlsx)](docs/CommerceHub_Test_Cases.xlsx) — 65 historical automated cases, 18 exploratory cases and a regression history sheet with priorities, steps, expected outcome, observed result and evidence. Download the workbook to filter and review it.
 - [API reference](docs/API-DOCUMENTATION.md) · [Test instructions and evidence](docs/TESTING.md) · [Deployment](docs/DEPLOYMENT.md)
 - [Security decisions](docs/SECURITY.md) · [Performance notes](docs/PERFORMANCE.md) · [Technical decisions](docs/TECHNICAL-DECISIONS.md) · [Known gaps and review](docs/PROJECT-AUDIT.md)
 
@@ -95,7 +95,7 @@ The checkout service retrieves prices and validates availability itself. The cli
 
 - **Stock:** available = on-hand minus reserved. Reservation and adjustments lock inventory rows with `select_for_update()` in PostgreSQL transactions. Successful payment consumes stock exactly once, while failure, cancellation, or expiry releases eligible reservations. Coupon rows are locked to serialize the final usage check.
 - **Orders:** product name, SKU, price and address snapshots retain the order's historical values. State transitions are explicitly checked so ordinary customer cancellation cannot bypass paid-order refund handling or dispatch restrictions.
-- **Payments:** the gateway is simulated, with unique transaction/event identifiers and idempotent replay handling. Unsigned external mock callbacks are rejected, and an optional HMAC secret controls the simulated webhook. It is deliberately not a real payment integration.
+- **Payments:** Razorpay TEST MODE uses server-created INR orders, HMAC verification against the stored order ID, and a provider fetch confirming the exact captured amount, currency and order. Stock is consumed atomically once. Mock mode requires explicit configuration; separate webhook secrets protect both paths. No real-money keys or charges are supported.
 - **Permissions:** Django sessions and DRF permissions protect administrative operations; customer queries are scoped to the authenticated user's own records. Customer-address display now encodes API text before injecting it into the HTML. Secrets remain environment variables.
 - **Performance:** catalogue selectors and pagination constrain repeated queries; the current query-count test is a small fixture, not a production load benchmark.
 
@@ -118,7 +118,7 @@ python manage.py test -v 2 --noinput
 The Docker configuration is included; no public deployment URL or hosting-provider credentials are verified. Before submission, a public HTTPS deployment and private evaluator credentials are needed. The fixed code is a stronger candidate submission, but deployment and full browser verification are still outstanding:
 
 - The expiry management command is included, and Compose defines a worker. A deployed worker/schedule still needs operational verification.
-- The mock webhook uses HMAC-SHA256 and denies requests without a configured secret; real Razorpay/Stripe signature verification and provider integration remain outside the scope. Paid orders require an authorized full simulated refund. Physical returns/restocking are a distinct, unimplemented flow.
+- The mock webhook uses HMAC-SHA256 and denies requests without a configured secret. Razorpay TEST MODE verification uses the stored order, captured payment and exact total; optional provider webhooks require a separate secret. Gateway captures after reservation expiry require manual reconciliation; provider refunds are not simulated locally. Physical returns/restocking are a distinct, unimplemented flow.
 - Password reset link delivery was verified using Django's in-memory email backend; production SMTP configuration and secure link delivery still need testing.
 - Admin customer/coupon APIs and corresponding UI controls exist. Browser workflows still need hands-on verification, including HTTPS/session cookies and media uploads.
 - No public URL is available until a dedicated hosting project, persistent database/media storage, secrets and HTTPS are set up. Two nonfatal OpenAPI enum naming warnings remain.
@@ -126,4 +126,9 @@ The Docker configuration is included; no public deployment URL or hosting-provid
 
 Tax and shipping are assumed zero. I chose a modular monolith rather than separate services to keep transaction boundaries clear. For a larger system, I would strengthen the payment/inventory lifecycle, add a worker for expiry/retries, and measure query performance before introducing caches or splitting services.
 
-Read the [current review and regression history](docs/PROJECT-AUDIT.md) and [deployment notes](docs/DEPLOYMENT.md) before treating the implementation as production-ready. The simulated payment pathway must not be used for real financial transactions.
+Read the [current review and regression history](docs/PROJECT-AUDIT.md) and [deployment notes](docs/DEPLOYMENT.md) before treating the implementation as production-ready. The application is restricted to test-mode payment flows; neither payment pathway may be used for real financial transactions.
+
+
+### Integration setup (January 2027)
+
+[Railway and test gateway deployment configuration](docs/DEPLOYMENT.md) includes the exact PostgreSQL service reference, persistent media path, Razorpay test variables and alternative HTTPS transactional email backend. A verified sender/provider key is required for email; no real charge or hosted email delivery is claimed. The integration suite passed **74/74 tests** on isolated PostgreSQL 16.2 (provider HTTP mocked); see [QA evidence](docs/TESTING.md).

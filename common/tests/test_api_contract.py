@@ -1,3 +1,4 @@
+from django.test import override_settings
 from datetime import timedelta
 from decimal import Decimal
 
@@ -15,6 +16,7 @@ from payments.models import Payment
 User = get_user_model()
 
 
+@override_settings(PAYMENT_PROVIDER="mock")
 class CriticalApiContractTests(APITestCase):
     def setUp(self):
         self.client = APIClient()

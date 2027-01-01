@@ -7,12 +7,15 @@ class Payment(models.Model):
         SUCCEEDED = "succeeded", "Succeeded"
         FAILED = "failed", "Failed"
         REFUNDED = "refunded", "Refunded"
+        REVIEW = "review", "Captured — requires reconciliation"
 
     order = models.OneToOneField(
         "orders.Order",
         on_delete=models.PROTECT,
         related_name="payment",
     )
+    provider = models.CharField(max_length=20, default="mock", choices=[("mock", "Mock"), ("razorpay", "Razorpay test")])
+    gateway_payment_id = models.CharField(max_length=100, unique=True, null=True, blank=True)
     transaction_reference = models.CharField(max_length=100, unique=True)
     idempotency_key = models.CharField(max_length=100, unique=True)
     amount = models.DecimalField(max_digits=12, decimal_places=2)

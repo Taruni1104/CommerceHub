@@ -44,3 +44,15 @@ The three initial exploratory failures are now fixed and verified, rather than s
 | Checkout with no existing cart | HTTP 500, Cart.DoesNotExist. | REG-06: HTTP 400, no order. |
 
 See [audit notes](PROJECT-AUDIT.md) and the workbook for current pass/partial/not-run/blocked status. Browser workflows, actual worker timing, real SMTP, public HTTPS and deployed databases remain to be verified.
+
+## Test payment, email and production media integration — 1 January 2027
+
+A fresh isolated PostgreSQL 16.2 database suite passed **74/74 tests with zero failures, errors or skips** (24.964 seconds, Django 5.2.10, Python 3.12). The 65-case workbook above remains historical evidence. Nine additional tests in the repository cover:
+
+- Razorpay exact server-calculated INR order, signature and provider capture checks, no exposed key secret, idempotent replay and stock consumption.
+- Signature rejection, wrong amount/currency/order, authorized or uncaptured results, disabled mock route, cross-customer denial, and live-key refusal.
+- Optional signed provider webhook and duplicate delivery; late captured payment recorded for manual review without consuming unavailable stock.
+- HTTPS transactional reset email request and its private fragment link; provider failure returns generic response and does not leak a reset token or provider diagnostic.
+- Validated, canonicalized image upload and correct production media content type, nosniff, inactive/unregistered image denial.
+
+The Razorpay and HTTPS mail calls used **mocked HTTP provider responses**. This proves application-side validation and database behavior, not a real provider checkout, webhook delivery, email inbox receipt or Railway deployment. A separate real test-mode checkout and actual sender verification remain required before claiming hosted end-to-end success.

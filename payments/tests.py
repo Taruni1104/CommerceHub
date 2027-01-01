@@ -1,3 +1,4 @@
+from django.test import override_settings
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -16,6 +17,7 @@ from .services import initiate_payment, process_payment_event, refund_payment
 User = get_user_model()
 
 
+@override_settings(PAYMENT_PROVIDER="mock")
 class PaymentTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(

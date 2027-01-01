@@ -21,6 +21,11 @@
     <select id="productUpdateActive" aria-label="Active status"><option value="true">Active</option><option value="false">Inactive</option></select>
     <button onclick="updateProduct()">Update product</button>
     <button onclick="deactivateProduct()">Deactivate product</button>
+    <h3>Product image</h3>
+    <input id="imageProduct" type="number" placeholder="Product ID" aria-label="Image product ID">
+    <input id="imageFile" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Product image">
+    <input id="imageAlt" placeholder="Alt text" aria-label="Image alt text">
+    <button onclick="uploadProductImage()">Upload product image</button>
   </div>
   <div class="card">
     <h2>Update category</h2>
@@ -82,11 +87,11 @@
     <button onclick="saveCoupon()">Create / update</button><button onclick="deactivateCoupon()">Deactivate coupon</button>
   </div>
   <div class="card">
-    <h2>Full simulated refund</h2>
+    {% if payment_provider == "mock" %}<h2>Full simulated refund</h2>
     <input id="refundPaymentId" type="number" aria-label="Payment ID" placeholder="Payment ID">
     <input id="refundAmount" type="number" step=".01" aria-label="Full refund amount" placeholder="Full amount">
     <input id="refundReference" aria-label="Refund reference" placeholder="Unique refund reference">
-    <button onclick="refundOrder()">Refund</button>
+    <button onclick="refundOrder()">Refund</button>{% else %}<h2>Refunds</h2><p>Razorpay test refunds require reconciliation in the Razorpay dashboard. Mock refunds cannot modify provider payments.</p>{% endif %}
   </div>
 </section>
 {% endblock %}
@@ -111,6 +116,7 @@ async function setCustomerActive(){ try { await api("/api/admin/customers/"+Numb
 async function loadCoupons(){ try { const d=await api("/api/admin/coupons/"); couponList.textContent=d.results.map(c=>c.id+": "+c.code+" ("+(c.active?"active":"inactive")+")").join(" | ")||"No coupons."; } catch(e){show(e.message);} }
 async function saveCoupon(){ try { const data={code:couponCode.value,start_at:new Date(couponStart.value).toISOString(),expires_at:new Date(couponEnd.value).toISOString(),discount_type:couponType.value,discount_value:couponValue.value,minimum_order_value:couponMinimum.value||"0",usage_limit:couponLimit.value?Number(couponLimit.value):null}; await api("/api/admin/coupons/"+(couponId.value?Number(couponId.value)+"/":""),{method:couponId.value?"PATCH":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)}); await loadCoupons(); } catch(e){show(e.message);} }
 async function deactivateCoupon(){ try { await api("/api/admin/coupons/"+Number(couponId.value)+"/",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:false})}); await loadCoupons(); } catch(e){show(e.message);} }
+async function uploadProductImage(){try{if(!imageFile.files.length)throw new Error("Choose a JPEG, PNG or WebP image.");const data=new FormData();data.append("product",imageProduct.value);data.append("image",imageFile.files[0]);data.append("alt_text",imageAlt.value);await api("/api/product-images/",{method:"POST",body:data});imageFile.value="";show("Product image uploaded.");}catch(e){show(e.message);}}
 async function refundOrder(){ try { if(!confirm("Simulate the full refund? No real money moves."))return; await api("/api/payments/"+Number(refundPaymentId.value)+"/refund/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({amount:refundAmount.value,refund_reference:refundReference.value})}); await loadPayments(); } catch(e){show(e.message);} }
 </script>
 {% endblock %}

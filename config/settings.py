@@ -1,4 +1,5 @@
 import os
+from urllib.parse import urlparse, unquote, parse_qs
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -13,6 +14,10 @@ ALLOWED_HOSTS = [
     for host in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
     if host.strip()
 ]
+
+# Railway's internal probe uses this hostname; application domains are explicitly configured.
+if os.getenv("RAILWAY_ENVIRONMENT") and "healthcheck.railway.app" not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append("healthcheck.railway.app")
 
 if not DEBUG and SECRET_KEY in {"development-only-change-me", "build-only-placeholder", "replace-with-a-long-random-secret", ""}:
     raise ImproperlyConfigured("DJANGO_SECRET_KEY must be configured in production.")
@@ -49,6 +54,14 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
+PAYMENT_PROVIDER = os.getenv("PAYMENT_PROVIDER", "disabled").lower()
+if PAYMENT_PROVIDER not in {"disabled", "mock", "razorpay"}:
+    raise ImproperlyConfigured("Invalid PAYMENT_PROVIDER.")
+RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "")
+RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "")
+RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
+if PAYMENT_PROVIDER == "razorpay" and (not RAZORPAY_KEY_ID.startswith("rzp_test_") or not RAZORPAY_KEY_SECRET):
+    raise ImproperlyConfigured("Razorpay TEST MODE credentials are required.")
 SIMULATED_WEBHOOK_SECRET = os.getenv("SIMULATED_WEBHOOK_SECRET", "")
 CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if origin.strip()]
 
@@ -83,6 +96,20 @@ DATABASES = {
     }
 }
 
+database_url = os.getenv("DATABASE_URL", "")
+if database_url:
+    try:
+        parsed = urlparse(database_url)
+        if parsed.scheme not in {"postgres", "postgresql"} or not parsed.hostname or not parsed.path.strip("/"):
+            raise ValueError()
+        options = parse_qs(parsed.query)
+        DATABASES["default"].update(NAME=unquote(parsed.path.lstrip("/")), USER=unquote(parsed.username or ""),
+            PASSWORD=unquote(parsed.password or ""), HOST=parsed.hostname, PORT=parsed.port or 5432)
+        if "sslmode" in options:
+            DATABASES["default"]["OPTIONS"] = {"sslmode": options["sslmode"][0]}
+    except (ValueError, TypeError):
+        raise ImproperlyConfigured("DATABASE_URL must be a PostgreSQL URL.") from None
+
 AUTH_USER_MODEL = "accounts.User"
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -98,14 +125,13 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
-MEDIA_ROOT = BASE_DIR / "media"
+MEDIA_ROOT = Path(os.getenv("DJANGO_MEDIA_ROOT", str(BASE_DIR / "media")))
+DATA_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 EMAIL_BACKEND = os.getenv(
     "DJANGO_EMAIL_BACKEND",
-    "django.core.mail.backends.console.EmailBackend"
-    if DEBUG
-    else "django.core.mail.backends.smtp.EmailBackend",
+    "django.core.mail.backends.smtp.EmailBackend",
 )
 
 EMAIL_HOST = os.getenv("DJANGO_EMAIL_HOST", "localhost")
@@ -113,6 +139,18 @@ EMAIL_PORT = int(os.getenv("DJANGO_EMAIL_PORT", "25"))
 EMAIL_HOST_USER = os.getenv("DJANGO_EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("DJANGO_EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.getenv("DJANGO_EMAIL_USE_TLS", "false").lower() == "true"
+EMAIL_USE_SSL = os.getenv("DJANGO_EMAIL_USE_SSL", "false").lower() == "true"
+EMAIL_TIMEOUT = int(os.getenv("DJANGO_EMAIL_TIMEOUT", "10"))
+if EMAIL_USE_SSL and EMAIL_USE_TLS:
+    raise ImproperlyConfigured("Email TLS and SSL are mutually exclusive.")
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+EMAIL_PUBLIC_ORIGIN = os.getenv("EMAIL_PUBLIC_ORIGIN", "").rstrip("/")
+if EMAIL_PUBLIC_ORIGIN:
+    origin = urlparse(EMAIL_PUBLIC_ORIGIN)
+    if origin.scheme not in ({"http", "https"} if DEBUG else {"https"}) or not origin.hostname or origin.path or origin.query or origin.fragment or origin.username or origin.password:
+        raise ImproperlyConfigured("EMAIL_PUBLIC_ORIGIN must be a trusted application origin.")
+if not DEBUG and EMAIL_BACKEND in {"django.core.mail.backends.console.EmailBackend", "django.core.mail.backends.filebased.EmailBackend"}:
+    raise ImproperlyConfigured("Do not use plaintext reset-token output in production.")
 DEFAULT_FROM_EMAIL = os.getenv("DJANGO_DEFAULT_FROM_EMAIL", "webmaster@localhost")
 
 REST_FRAMEWORK = {
@@ -150,3 +188,6 @@ CSRF_COOKIE_HTTPONLY = False
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 X_FRAME_OPTIONS = "DENY"
+
+SECURE_REFERRER_POLICY = "no-referrer"
+SECURE_CONTENT_TYPE_NOSNIFF = True
