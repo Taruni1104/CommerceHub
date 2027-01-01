@@ -1,5 +1,8 @@
 from rest_framework import serializers
-from PIL import Image
+from PIL import Image, ImageOps
+from io import BytesIO
+from uuid import uuid4
+from django.core.files.base import ContentFile
 from drf_spectacular.utils import extend_schema_field
 
 from .models import Category, Product, ProductImage
@@ -80,8 +83,21 @@ class ProductImageCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Only JPEG, PNG, and WebP images are allowed.")
         try:
             value.seek(0)
-            Image.open(value).verify()
-            value.seek(0)
-        except Exception as exc:
-            raise serializers.ValidationError("Invalid image file.") from exc
-        return value
+            with Image.open(value) as image:
+                format_name = image.format
+                if format_name not in {"JPEG", "PNG", "WEBP"} or image.width * image.height > 20_000_000:
+                    raise ValueError("Unsupported image type or dimensions.")
+                image.load()
+                fixed = ImageOps.exif_transpose(image)
+                if format_name == "JPEG":
+                    fixed = fixed.convert("RGB")
+                elif fixed.mode not in {"RGB", "RGBA", "L"}:
+                    fixed = fixed.convert("RGBA")
+                data = BytesIO()
+                fixed.save(data, format=format_name)
+                if data.tell() > 5 * 1024 * 1024:
+                    raise ValueError("Encoded image exceeds the size limit.")
+                extension = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}[format_name]
+                return ContentFile(data.getvalue(), name=f"{uuid4().hex}.{extension}")
+        except Exception:
+            raise serializers.ValidationError("Invalid, unsupported or oversized image file.") from None

@@ -78,3 +78,25 @@ class ProductImageViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return ProductImage.objects.select_related("product").all()
+
+
+def product_media(request, filename):
+    """Serve only registered public product image files, not arbitrary volume paths."""
+    from django.http import FileResponse, Http404
+    from PIL import Image
+    from django.core.exceptions import SuspiciousFileOperation
+    if request.method not in {"GET", "HEAD"}:
+        raise Http404
+    try:
+        image = ProductImage.objects.select_related("product").get(image="products/" + filename, product__active=True)
+        with image.image.open("rb") as source:
+            with Image.open(source) as decoded:
+                mime = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}.get(decoded.format)
+                if not mime:
+                    raise Http404
+                decoded.verify()
+        response = FileResponse(image.image.open("rb"), content_type=mime)
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
+    except (ProductImage.DoesNotExist, ProductImage.MultipleObjectsReturned, OSError, ValueError, SuspiciousFileOperation):
+        raise Http404 from None
