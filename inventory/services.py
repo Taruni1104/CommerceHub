@@ -117,7 +117,7 @@ def consume_stock(reservation: StockReservation, *, actor) -> bool:
     InventoryMovement.objects.create(
         inventory=inventory, actor=actor, quantity_change=-locked.quantity,
         previous_on_hand=previous, resulting_on_hand=inventory.on_hand,
-        reason="Stock consumed by successful simulated payment."
+        reason="Stock consumed by verified successful payment."
     )
     return True
 
