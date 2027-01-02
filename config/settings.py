@@ -152,6 +152,7 @@ EMAIL_HOST_PASSWORD = os.getenv("DJANGO_EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.getenv("DJANGO_EMAIL_USE_TLS", "false").lower() == "true"
 EMAIL_USE_SSL = os.getenv("DJANGO_EMAIL_USE_SSL", "false").lower() == "true"
 EMAIL_TIMEOUT = int(os.getenv("DJANGO_EMAIL_TIMEOUT", "10"))
+INVOICE_EMAIL_DELIVERY_ENABLED = os.getenv("INVOICE_EMAIL_DELIVERY_ENABLED", "false").lower() == "true"
 if EMAIL_USE_SSL and EMAIL_USE_TLS:
     raise ImproperlyConfigured("Email TLS and SSL are mutually exclusive.")
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
