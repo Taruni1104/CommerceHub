@@ -4,6 +4,15 @@ CommerceHub is a small e-commerce management platform built with Django and Djan
 
 The customer interface supports the catalogue, cart, checkout and Razorpay test-mode or explicitly enabled mock payment flow. The administrative interface provides catalogue and stock operations, order information and database-backed reporting. The provider integration rejects live-mode keys; this is an assignment/test system, not a real-money payment service.
 
+## Live evaluation
+
+- [Customer storefront](https://unique-caring-production-b41076c4.up.railway.app/)
+- [Admin sign in](https://unique-caring-production-b41076c4.up.railway.app/admin-ui/)
+- [API reference](https://unique-caring-production-b41076c4.up.railway.app/api/docs/)
+- [Database health](https://unique-caring-production-b41076c4.up.railway.app/health/)
+
+Use the evaluator credentials provided privately; do not publish passwords or authenticator keys. The hosted application uses PostgreSQL and Razorpay TEST mode only.
+
 ## Technology
 
 | Layer | Choice |
@@ -99,11 +108,30 @@ The checkout service retrieves prices and validates availability itself. The cli
 - **Permissions:** Django sessions and DRF permissions protect administrative operations; customer queries are scoped to the authenticated user's own records. Customer-address display now encodes API text before injecting it into the HTML. Secrets remain environment variables.
 - **Performance:** catalogue selectors and pagination constrain repeated queries; the current query-count test is a small fixture, not a production load benchmark.
 
+## Role-based access
+
+Identity comes from the authenticated Django session and stored user role, not a role selector on the login page. Navigation reflects the server-assigned role; API permission classes and ownership checks enforce the same boundaries even when someone calls the API directly.
+
+| Capability | Customer | Admin | Super Admin |
+| --- | --- | --- | --- |
+| Browse public catalogue | Yes | Public catalogue (management workspace) | Public catalogue (management workspace) |
+| Own cart, addresses, checkout, payment initiation/verification | Yes | No | No |
+| Read and cancel own order, view own payment history | Own records | Fulfillment access only | Fulfillment access only |
+| Catalogue, inventory, orders, customer accounts, coupons, reports and payment administration | No | Yes | Yes |
+| Create, list, enable/disable ordinary Admin accounts | No | No | Yes |
+| Manage own authentication and optional two-step verification | Yes | Yes | Yes |
+
+Administration uses /admin-ui/. The native Django maintenance console /admin/ is reserved for staff-enabled Super Admin accounts. The normal sign-in redirects administrator sessions to their control room, not the shopping flow. Only ordinary Admin accounts can be created through the Super Admin interface; privilege escalation to Super Admin is not exposed in a public form.
+
+### Two-step verification
+
+From Account security (administrator workspace or customer account), confirm your password, add the private time-based setup key to an authenticator app and enter the current code. Save the one-time recovery codes privately; they are displayed only at activation. Future sign-ins require the password and a fresh authenticator code or unused recovery code. Replaying a previously accepted authenticator step is refused. Enrolled users cannot skip the challenge through the API, native administrator form or an old session. Enrollment is opt-in for the evaluation environment so existing evaluator accounts are not unexpectedly locked out. Lost authenticator access is handled with stored recovery codes; no plaintext secret sharing or mail-based bypass. No email-based OTP is claimed.
+
 ## Testing
 
-See [the QA workbook](docs/CommerceHub_Test_Cases.xlsx) and [test evidence](docs/TESTING.md) for the individual cases and what remains untested.
+See [the QA workbook](docs/CommerceHub_Test_Cases.xlsx) (historical baseline) and [test evidence](docs/TESTING.md) for individual cases and what remains untested. On 2 January 2027 the complete integrated suite passed **92/92 tests, zero failures/errors/skips** in 105.650 seconds on a disposable PostgreSQL database; migration consistency and Django system checks passed. Actual Chromium browser tests also exercised customer accounts, inline cart controls, checkout and mock payment, order detail, responsive layout, and two-step verification. See the latest QA evidence for the precise scope.
 
-Latest independent rerun against [source revision `d274cc2`](https://github.com/Taruni1104/CommerceHub/commit/d274cc231afcdc06307d404530dd0385f680d3e1) on 31 December 2026: **65 passed, 0 failed, 0 skipped** (Python 3.12.16, Django 5.2.10, PostgreSQL 16.2, isolated test database; 23.884 s). The test database was created, migrated and destroyed. The suite includes the original 49 and 16 regression methods, including the customer-address HTML escaping fix. A Node check of the actual rendering function confirmed that markup in an address becomes literal text. A full browser session could not be run because Chromium was unavailable. Three earlier failures (sold stock becoming available after expiry, unsigned mock callback, cartless checkout returning 500) are now fixed and verified. The QA workbook preserves their original observations and current retest evidence. Local HTTP smoke, 163 collected static files and three template JavaScript syntax checks also passed; Docker and production deployment were not rerun.
+Historical independent rerun against [source revision `d274cc2`](https://github.com/Taruni1104/CommerceHub/commit/d274cc231afcdc06307d404530dd0385f680d3e1) on 31 December 2026: **65 passed, 0 failed, 0 skipped** (Python 3.12.16, Django 5.2.10, PostgreSQL 16.2, isolated test database; 23.884 s). The test database was created, migrated and destroyed. The suite includes the original 49 and 16 regression methods, including the customer-address HTML escaping fix. A Node check of the actual rendering function confirmed that markup in an address becomes literal text. At that historical revision Chromium was unavailable; the subsequent January browser retest succeeded. Three earlier failures (sold stock becoming available after expiry, unsigned mock callback, cartless checkout returning 500) are now fixed and verified. The QA workbook preserves their original observations and current retest evidence. Local HTTP smoke, 163 collected static files and three template JavaScript syntax checks also passed; Docker and production deployment were not rerun.
 
 Use environment variables pointing at your disposable PostgreSQL instance, then run:
 
@@ -115,13 +143,13 @@ python manage.py test -v 2 --noinput
 
 ## Deployment and remaining work
 
-The Docker configuration is included; no public deployment URL or hosting-provider credentials are verified. Before submission, a public HTTPS deployment and private evaluator credentials are needed. The fixed code is a stronger candidate submission, but deployment and full browser verification are still outstanding:
+The Docker configuration is included and the application is hosted on Railway at the public HTTPS links above. The prior January deployment and browser smoke checks verified catalogue, account, cart, checkout, mock test payment and admin workflows. Remaining operational limits:
 
 - The expiry management command is included, and Compose defines a worker. A deployed worker/schedule still needs operational verification.
 - The mock webhook uses HMAC-SHA256 and denies requests without a configured secret. Razorpay TEST MODE verification uses the stored order, captured payment and exact total; optional provider webhooks require a separate secret. Gateway captures after reservation expiry require manual reconciliation; provider refunds are not simulated locally. Physical returns/restocking are a distinct, unimplemented flow.
-- Password reset link delivery was verified using Django's in-memory email backend; production SMTP configuration and secure link delivery still need testing.
-- Admin customer/coupon APIs and corresponding UI controls exist. Browser workflows still need hands-on verification, including HTTPS/session cookies and media uploads.
-- No public URL is available until a dedicated hosting project, persistent database/media storage, secrets and HTTPS are set up. Two nonfatal OpenAPI enum naming warnings remain.
+- Password reset link construction and delivery were verified with Django’s in-memory backend; Railway Trial/Hobby blocks outbound SMTP, so live email delivery is not claimed. The optional HTTPS Resend backend requires a verified sender/API key and actual receipt testing. Authenticator-based two-step verification does not depend on email.
+- Admin customer/coupon APIs and corresponding UI controls exist. Full production media persistence and large-scale operational checks remain separate from local browser and API testing.
+- The public HTTPS site is available; two nonfatal OpenAPI enum naming warnings remain.
 - Large-catalogue performance and query-plan measurements remain pending.
 
 Tax and shipping are assumed zero. I chose a modular monolith rather than separate services to keep transaction boundaries clear. For a larger system, I would strengthen the payment/inventory lifecycle, add a worker for expiry/retries, and measure query performance before introducing caches or splitting services.

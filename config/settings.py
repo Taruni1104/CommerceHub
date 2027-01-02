@@ -30,7 +30,7 @@ if not DEBUG and SECRET_KEY in {"development-only-change-me", "build-only-placeh
     raise ImproperlyConfigured("DJANGO_SECRET_KEY must be configured in production.")
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    "common.admin_site.CommerceHubAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -57,6 +57,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "accounts.middleware.MultiFactorSessionMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]

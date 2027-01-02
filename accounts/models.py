@@ -46,3 +46,16 @@ class UserAddress(models.Model):
 
     def __str__(self) -> str:
         return f"{self.label}: {self.line1}, {self.city}"
+
+
+class MultiFactorState(models.Model):
+    """Authenticator configuration; never exposed through admin or profile serializers."""
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="mfa_state")
+    encrypted_secret = models.TextField(blank=True, default="")
+    enabled = models.BooleanField(default=False)
+    setup_expires_at = models.DateTimeField(null=True, blank=True)
+    last_step = models.BigIntegerField(default=-1)
+    generation = models.CharField(max_length=64, blank=True, default="")
+    recovery_hashes = models.JSONField(default=list, blank=True)
+    failed_attempts = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
