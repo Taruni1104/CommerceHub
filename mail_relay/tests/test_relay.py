@@ -28,6 +28,22 @@ class TestRelay(unittest.TestCase):
   msg=relay.construct_message(data,pdf,'sender@example.test');part=list(msg.iter_attachments())[0];self.assertEqual(part.get_filename(),'INV-0000000001.pdf');self.assertEqual(part.get_content_type(),'application/pdf');self.assertEqual(part.get_payload(decode=True),sample)
   for field,value in [('paymentMode','live'),('invoiceNumber','../evil'),('pdfBase64',base64.b64encode(b'not PDF').decode()),('pdfBase64','A'*(relay.MAX_BODY+1))]:
    with self.subTest(field=field), self.assertRaises(relay.RequestError):self.verify({**self.valid,'template':'invoice_receipt','data':{**payload,field:value}})
+ def test_customer_invoice_scope_and_reset_stays_test_only(self):
+  sample=b'%PDF-1.4\nfixture\n%%EOF\n';payload={'invoiceNumber':'INV-0000000002','orderRef':'CH-000002','paymentMode':'test','pdfBase64':base64.b64encode(sample).decode()}
+  customer='customer@example.test';invoice={**self.valid,'template':'invoice_receipt','recipient':customer,'data':payload}
+  raw,sig=self.sign(invoice);claimed=set()
+  def claim(id,digest):
+   self.assertEqual(digest,hashlib.sha256(raw).hexdigest())
+   if id in claimed:raise relay.RequestError(409)
+   claimed.add(id)
+  with patch.dict(os.environ,{'COMMERCEHUB_RELAY_PUBLIC_KEY':self.pub,'EMAIL_PUBLIC_ORIGIN':self.origin,'COMMERCEHUB_TEST_RECIPIENT':self.recipient}),patch.object(relay,'claim',side_effect=claim) as claim_call,patch.object(relay,'send') as send:
+   self.assertEqual(relay.process(raw,sig),(200,{'status':'accepted'}));self.assertEqual(send.call_args.args[0]['recipient'],customer)
+   self.assertEqual(relay.process(raw,sig),(409,{'status':'rejected'}));self.assertEqual(send.call_count,1)
+   reset_raw,reset_sig=self.sign({**self.valid,'recipient':customer})
+   self.assertEqual(relay.process(reset_raw,reset_sig),(422,{'status':'rejected'}));self.assertEqual(claim_call.call_count,2)
+  with self.assertRaises(relay.RequestError):relay.verify(*self.sign(self.valid),self.pub,self.origin,None,self.now)
+  for bad in ('invalid','a@example.test\nBcc:x@example.test'):
+   with self.assertRaises(relay.RequestError):self.verify({**invoice,'recipient':bad})
  def test_claim_before_send_and_replay(self):
   raw,sig=self.sign(self.valid);claimed=set();order=[]
   def claim(id,digest):

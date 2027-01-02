@@ -9,7 +9,7 @@ Separate Vercel Python Function for CommerceHub only. No arbitrary mail endpoint
 - `COMMERCEHUB_CLAIM_URL`: exact HTTPS Django `/internal/mail-relay/claim/` URL.
 - `RELAY_CLAIM_TOKEN`: distinct high-entropy URL-safe secret, at least 32 characters, identical to Django claim endpoint secret. No `=` padding.
 - `SMTP_USERNAME` and `SMTP_PASSWORD`: CommerceHub's authorized Gmail SMTP username and dedicated app password, not the account password. SMTP is restricted to Gmail TLS port 465; `From` is the same as the SMTP username.
-- `COMMERCEHUB_TEST_RECIPIENT`: initially set to the user's explicitly designated test mailbox. The relay rejects other recipients while set. Do not remove the test restriction until explicitly approved for normal customer email delivery.
+- `COMMERCEHUB_TEST_RECIPIENT`: set to the user's explicitly designated password-reset test mailbox. Password resets to any other address (or missing configuration) are rejected. Signed, durably claimed confirmed test-mode invoice receipts may use any valid registered-customer recipient; Django binds each receipt to the confirmed payment and invoice owner. Do not broaden password-reset delivery without explicit authorization.
 
 Do not put any real credentials in source, API payloads, build logs, or source archives. Configure deployment environment before invoking real mail. A new relay project and endpoint must be verified to belong to the correct Vercel Hobby account. Confirm Vercel Function duration/runtime and plan limits before use. Never substitute a paid provider.
 
