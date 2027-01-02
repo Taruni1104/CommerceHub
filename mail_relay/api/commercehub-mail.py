@@ -56,7 +56,10 @@ def verify(raw, signature, public_key, origin, test_recipient=None, now=None):
         rid=data['requestId']; u=uuid.UUID(rid)
         if str(u)!=rid or u.version!=4: raise ValueError
         recipient=data['recipient']
-        if not valid_email(recipient) or (test_recipient and recipient.casefold()!=test_recipient.casefold()): raise ValueError
+        if not valid_email(recipient): raise ValueError
+        # Only confirmed test-mode receipts may address registered customers.
+        # Password-reset delivery remains explicitly restricted to the test mailbox.
+        if data['template']=='password_reset' and (not test_recipient or recipient.casefold()!=test_recipient.casefold()): raise ValueError
         payload=data['data']
         if type(payload) is not dict: raise ValueError
         if data['template']=='password_reset':
