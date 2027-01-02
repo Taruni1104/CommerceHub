@@ -127,7 +127,11 @@ class SafePasswordResetForm(PasswordResetForm):
         subject = "".join(render_to_string(subject_template_name, context).splitlines())
         body = render_to_string(email_template_name, context)
         try:
-            EmailMultiAlternatives(subject, body, from_email, [to_email]).send()
+            if settings.MAIL_RELAY_ENABLED:
+                from .mail_relay import send_password_reset
+                send_password_reset(context["user"], context["uid"], context["token"], to_email)
+            else:
+                EmailMultiAlternatives(subject, body, from_email, [to_email]).send()
         except Exception:
             # Never include provider response, credentials, recipient address or token in application logs.
             logging.getLogger(__name__).warning("Password reset email provider unavailable.")
@@ -140,6 +144,10 @@ class PasswordResetRequestView(APIView):
     def post(self, request):
         serializer = PasswordResetRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        if settings.MAIL_RELAY_ENABLED:
+            from .mail_relay_claim import allow_reset_attempt
+            if not allow_reset_attempt(serializer.validated_data["email"]):
+                return Response({"detail": "If the email exists, a reset link will be sent when email delivery is available."})
         form = SafePasswordResetForm({"email": serializer.validated_data["email"]})
         if form.is_valid() and (settings.DEBUG or settings.EMAIL_PUBLIC_ORIGIN):
             form.save(

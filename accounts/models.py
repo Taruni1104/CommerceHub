@@ -72,3 +72,18 @@ class MultiFactorState(models.Model):
     recovery_hashes = models.JSONField(default=list, blank=True)
     failed_attempts = models.PositiveSmallIntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)
+
+
+class MailRelayRequest(models.Model):
+    """One-time authorization for an exact mail request; never stores mail content."""
+    request_id = models.UUIDField(primary_key=True, editable=False)
+    body_sha256 = models.CharField(max_length=64, editable=False)
+    expires_at = models.DateTimeField(db_index=True)
+    claimed_at = models.DateTimeField(null=True, editable=False)
+
+
+class RelayResetRate(models.Model):
+    """Fixed-window reset quotas; keys are HMACs, not addresses or IPs."""
+    key = models.CharField(max_length=64, primary_key=True, editable=False)
+    hour = models.DateTimeField(db_index=True)
+    count = models.PositiveSmallIntegerField(default=0)
