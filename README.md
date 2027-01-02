@@ -160,3 +160,13 @@ Read the [current review and regression history](docs/PROJECT-AUDIT.md) and [dep
 ### Integration setup (January 2027)
 
 [Railway and test gateway deployment configuration](docs/DEPLOYMENT.md) includes the exact PostgreSQL service reference, persistent media path, Razorpay test variables and alternative HTTPS transactional email backend. A verified sender/provider key is required for email; no real charge or hosted email delivery is claimed. The integration suite passed **74/74 tests** on isolated PostgreSQL 16.2 (provider HTTP mocked); see [QA evidence](docs/TESTING.md).
+
+### Checkout and invoice update
+
+The complete follow-up suite passed **105/105 tests (zero errors, failures or skips; 133.202 seconds)** on fresh isolated PostgreSQL. Actual Chromium also verified the full customer checkout, address lookup/duplicate rejection, pending order recovery, real PDF download and browser history/logout behavior with zero JavaScript page errors. See [the latest QA evidence](docs/TESTING.md).
+
+The customer can search the offline India Post postal directory using locality, district or PIN and choose a matching post office; a city/district may have many PINs. The snapshot is from May 2024 (public republished India Post data), not a live delivery validation. The city/district and other fields remain editable, and manual entry is always available. [Dataset provenance and license](accounts/data/README.md). Addresses equivalent after case, whitespace and postal/country normalization are rejected for the same account; historical duplicate rows remain intact and are deduplicated in new checkout choices.
+
+The shopping bag disables checkout when empty, asks for saved billing/shipping addresses, and uses **Place order** before payment. An existing eligible pending order can still be paid from order history after the cart clears. Customer navigation uses browser history and clears private page state after logout.
+
+Confirmed successful test payments create an immutable downloadable PDF receipt plus one durable email outbox entry, not a GST tax invoice. Customers can download their own invoice from Order detail. Email is queued by default; [invoice email configuration and worker instructions](docs/INVOICES.md) explain the required verified provider, sender and periodic worker. Railway Trial SMTP egress is unavailable, so receipt download works independently of email and actual inbox delivery is not claimed. A stable provider message ID and explicit retry controls avoid duplicate notifications as far as the transport permits. Existing paid orders can be backfilled for invoice download without emailing historical orders.
