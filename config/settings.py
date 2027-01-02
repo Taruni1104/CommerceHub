@@ -153,6 +153,13 @@ EMAIL_USE_TLS = os.getenv("DJANGO_EMAIL_USE_TLS", "false").lower() == "true"
 EMAIL_USE_SSL = os.getenv("DJANGO_EMAIL_USE_SSL", "false").lower() == "true"
 EMAIL_TIMEOUT = int(os.getenv("DJANGO_EMAIL_TIMEOUT", "10"))
 INVOICE_EMAIL_DELIVERY_ENABLED = os.getenv("INVOICE_EMAIL_DELIVERY_ENABLED", "false").lower() == "true"
+# A separate purpose-specific relay; no arbitrary mail backend or SMTP credentials here.
+MAIL_RELAY_ENABLED = os.getenv("MAIL_RELAY_ENABLED", "false").lower() == "true"
+MAIL_RELAY_URL = os.getenv("MAIL_RELAY_URL", "")
+MAIL_RELAY_PRIVATE_KEY = os.getenv("MAIL_RELAY_PRIVATE_KEY", "")
+RELAY_CLAIM_TOKEN = os.getenv("RELAY_CLAIM_TOKEN", "")
+INVOICE_EMAIL_NOT_BEFORE = os.getenv("INVOICE_EMAIL_NOT_BEFORE", "")
+
 if EMAIL_USE_SSL and EMAIL_USE_TLS:
     raise ImproperlyConfigured("Email TLS and SSL are mutually exclusive.")
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")

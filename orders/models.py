@@ -111,6 +111,8 @@ class InvoiceEmail(models.Model):
 
     invoice = models.OneToOneField(Invoice, on_delete=models.PROTECT, related_name="email_delivery")
     recipient = models.EmailField()
+    # Keep claims permanently bound to their transport, including configuration toggles.
+    dispatch_mode = models.CharField(max_length=8, choices=[("legacy", "Legacy"), ("relay", "Relay")], blank=True, default="")
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
     attempts = models.PositiveSmallIntegerField(default=0)
     next_attempt_at = models.DateTimeField()

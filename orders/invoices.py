@@ -1,7 +1,7 @@
 """Paid-order receipts and a transactionally durable, explicitly enabled email outbox."""
 import secrets
 import hashlib
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
@@ -11,6 +11,9 @@ from django.conf import settings
 from django.core.mail import EmailMessage
 from django.db import transaction
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 
 from .models import Invoice, InvoiceEmail, Order
 
@@ -165,19 +168,24 @@ def render_invoice_pdf(invoice):
 
 
 @transaction.atomic
-def _claim_next():
+def _claim_next(not_before=None):
     now = timezone.now()
-    delivery = (InvoiceEmail.objects.select_for_update(skip_locked=True)
-                .filter(status__in=[InvoiceEmail.Status.PENDING, InvoiceEmail.Status.FAILED],
-                        attempts__lt=MAX_ATTEMPTS, next_attempt_at__lte=now)
-                .order_by("next_attempt_at", "pk").first())
+    mode = "relay" if not_before is not None else "legacy"
+    candidates = InvoiceEmail.objects.select_for_update(skip_locked=True, of=("self",)).filter(
+        dispatch_mode__in=["", mode], status__in=[InvoiceEmail.Status.PENDING, InvoiceEmail.Status.FAILED],
+        attempts__lt=MAX_ATTEMPTS, next_attempt_at__lte=now,
+    )
+    if not_before is not None:
+        candidates = candidates.filter(invoice__issued_at__gte=not_before)
+    delivery = candidates.order_by("next_attempt_at", "pk").first()
     if not delivery:
         return None
     delivery.status = InvoiceEmail.Status.SENDING
+    delivery.dispatch_mode = mode
     delivery.claim_token = secrets.token_hex(24)
     delivery.claimed_at = now
     delivery.attempts += 1
-    delivery.save(update_fields=["status", "claim_token", "claimed_at", "attempts"])
+    delivery.save(update_fields=["status", "dispatch_mode", "claim_token", "claimed_at", "attempts"])
     return delivery.pk, delivery.claim_token
 
 
@@ -202,16 +210,116 @@ def _finish(delivery_id, token, accepted):
     return True
 
 
+def relay_cutoff():
+    """A relay can never process pending historical receipts by default."""
+    value = getattr(settings, "INVOICE_EMAIL_NOT_BEFORE", None)
+    if isinstance(value, str):
+        try:
+            value = parse_datetime(value.strip())
+        except (TypeError, ValueError, OverflowError):
+            value = None
+    if not isinstance(value, datetime) or timezone.is_naive(value):
+        return None
+    return value
+
+
+@transaction.atomic
+def _hold_ambiguous(delivery_id, token):
+    delivery = InvoiceEmail.objects.select_for_update().get(pk=delivery_id)
+    if delivery.claim_token != token or delivery.status != InvoiceEmail.Status.SENDING:
+        return False
+    # Do not clear the claim or change status: the relay/provider might have accepted.
+    delivery.last_error = "Delivery outcome uncertain. Operator reconciliation required; no automatic retry."
+    delivery.save(update_fields=["last_error"])
+    return True
+
+
+@transaction.atomic
+def _finish_ineligible(delivery_id, token):
+    delivery = InvoiceEmail.objects.select_for_update().get(pk=delivery_id)
+    if delivery.claim_token != token or delivery.status != InvoiceEmail.Status.SENDING:
+        return False
+    delivery.status = InvoiceEmail.Status.FAILED
+    delivery.attempts = MAX_ATTEMPTS
+    delivery.claim_token = ""
+    delivery.claimed_at = None
+    delivery.last_error = "Receipt no longer meets delivery eligibility; no message sent."
+    delivery.save(update_fields=["status", "attempts", "claim_token", "claimed_at", "last_error"])
+    return True
+
+
+def _relay_eligible(delivery, cutoff):
+    """Never accept a browser-supplied recipient; re-check DB owner and capture."""
+    from payments.models import Payment
+
+    invoice = delivery.invoice
+    order = invoice.order
+    user = order.user
+    captured_email = invoice.snapshot.get("customer_email")
+    if (not cutoff or invoice.issued_at < cutoff or not user.is_active
+            or user.role != "customer" or not captured_email
+            or delivery.recipient != captured_email or user.email != captured_email):
+        return False
+    try:
+        validate_email(delivery.recipient)
+    except ValidationError:
+        return False
+    if order.status not in {Order.Status.CONFIRMED, Order.Status.PROCESSING,
+                            Order.Status.SHIPPED, Order.Status.DELIVERED}:
+        return False
+    payment = Payment.objects.filter(order_id=order.pk, status=Payment.Status.SUCCEEDED).first()
+    if not payment or not order.payment_reference:
+        return False
+    # Current verified capture must match the immutable financial snapshot.
+    try:
+        return (invoice.snapshot.get("provider") == payment.provider
+                and invoice.snapshot.get("payment_reference") == order.payment_reference
+                and order.payment_reference == (payment.gateway_payment_id or payment.transaction_reference)
+                and Decimal(invoice.snapshot["total"]) == payment.amount == order.total)
+    except (KeyError, ValueError, TypeError, ArithmeticError):
+        return False
+
+
 def send_one_invoice():
     """Claim once, send outside transaction, record acceptance; worker only."""
     if not settings.INVOICE_EMAIL_DELIVERY_ENABLED:
         return "disabled"
-    claim = _claim_next()
+    relay_enabled = getattr(settings, "MAIL_RELAY_ENABLED", False)
+    cutoff = relay_cutoff() if relay_enabled else None
+    if relay_enabled and cutoff is None:
+        return "relay-unconfigured"
+    claim = _claim_next(not_before=cutoff)
     if not claim:
         return "empty"
     delivery_id, token = claim
-    delivery = InvoiceEmail.objects.select_related("invoice").get(pk=delivery_id)
+    delivery = InvoiceEmail.objects.select_related("invoice__order__user").get(pk=delivery_id)
     invoice = delivery.invoice
+    if relay_enabled:
+        if not _relay_eligible(delivery, cutoff):
+            _finish_ineligible(delivery_id, token)
+            return "failed"
+        try:
+            # Local generation happens before the relay; a render failure is safe to retry.
+            pdf_bytes = render_invoice_pdf(invoice)
+            from accounts.mail_relay import send_invoice, RelayAmbiguous, RelayRejected
+        except Exception:
+            _finish(delivery_id, token, False)
+            return "failed"
+        try:
+            accepted = send_invoice(delivery, pdf_bytes)
+        except RelayRejected:
+            # Only definitive NOT-CLAIMED rejections may be retried automatically.
+            _finish(delivery_id, token, False)
+            return "failed"
+        except Exception:
+            _hold_ambiguous(delivery_id, token)
+            return "ambiguous"
+        if accepted is not True:
+            _hold_ambiguous(delivery_id, token)
+            return "ambiguous"
+        _finish(delivery_id, token, True)
+        return "sent"
+
     try:
         # Stable identifiers across retry; SMTP acceptance is inherently ambiguous after a process crash.
         identifier = hashlib.sha256(invoice.snapshot["order_number"].encode()).hexdigest()
@@ -234,9 +342,36 @@ def send_one_invoice():
 
 
 def retry_stale_invoice_emails():
-    """Operator explicitly opts in to retry an ambiguous interrupted send."""
+    """Operator explicitly opts in to retry ambiguous legacy sends; never relay."""
+    if getattr(settings, "MAIL_RELAY_ENABLED", False):
+        raise ValueError("Relay sends require manual reconciliation; stale retry is forbidden.")
     now = timezone.now()
-    return InvoiceEmail.objects.filter(status=InvoiceEmail.Status.SENDING,
+    return InvoiceEmail.objects.filter(status=InvoiceEmail.Status.SENDING, dispatch_mode__in=["", "legacy"],
         claimed_at__lt=now - timedelta(minutes=30)).update(
             status=InvoiceEmail.Status.FAILED, claim_token="", claimed_at=None,
             next_attempt_at=now, last_error="Interrupted delivery; operator selected retry.")
+
+
+@transaction.atomic
+def reconcile_relay_invoice(invoice_number, outcome):
+    """Record the operator's externally verified outcome; never transmit email."""
+    if outcome not in {"accepted", "not-accepted"}:
+        raise ValueError("Invalid reconciliation outcome.")
+    if not getattr(settings, "MAIL_RELAY_ENABLED", False):
+        raise ValueError("Relay mode must be enabled to reconcile a relay delivery.")
+    try:
+        delivery = InvoiceEmail.objects.select_for_update().get(invoice__number=invoice_number, dispatch_mode="relay",
+                                                               status=InvoiceEmail.Status.SENDING)
+    except InvoiceEmail.DoesNotExist:
+        raise ValueError("No held delivery found.") from None
+    now = timezone.now()
+    if not delivery.claimed_at or delivery.claimed_at >= now - timedelta(minutes=30):
+        raise ValueError("Wait at least 30 minutes from the claim before reconciliation.")
+    delivery.status = InvoiceEmail.Status.SENT if outcome == "accepted" else InvoiceEmail.Status.FAILED
+    delivery.sent_at = now if outcome == "accepted" else None
+    delivery.attempts = MAX_ATTEMPTS
+    delivery.claim_token = ""
+    delivery.claimed_at = None
+    delivery.last_error = "" if outcome == "accepted" else "Operator confirmed not accepted; automated delivery permanently stopped."
+    delivery.save(update_fields=["status", "sent_at", "attempts", "claim_token", "claimed_at", "last_error"])
+    return delivery.status
