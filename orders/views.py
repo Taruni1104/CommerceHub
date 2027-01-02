@@ -1,4 +1,7 @@
 from rest_framework import status, viewsets
+from django.http import HttpResponse
+from django.views.decorators.cache import never_cache
+from django.utils.decorators import method_decorator
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -9,7 +12,8 @@ from cart.services import CartValidationError
 from common.exceptions import InsufficientStockError
 from common.permissions import IsAdminOrSuperAdmin, IsCommerceUser, IsCustomer
 
-from .models import Order
+from .models import Order, Invoice
+from .invoices import render_invoice_pdf
 from .serializers import (
     CheckoutSerializer,
     OrderSerializer,
@@ -71,7 +75,7 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
     lookup_url_kwarg = "id"
 
     def get_queryset(self):
-        queryset = Order.objects.select_related("user").prefetch_related(
+        queryset = Order.objects.select_related("user", "invoice__email_delivery").prefetch_related(
             "items",
             "status_history__changed_by",
         )
@@ -120,3 +124,20 @@ class OrderStatusView(APIView):
         except CheckoutError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(OrderSerializer(order).data)
+
+@method_decorator(never_cache, name="dispatch")
+class InvoiceDownloadView(APIView):
+    permission_classes = [IsCommerceUser]
+
+    @extend_schema(responses={200: {"type": "string", "format": "binary"}, 404: OpenApiTypes.OBJECT})
+    def get(self, request, order_id):
+        invoices = Invoice.objects.select_related("order").filter(order_id=order_id)
+        if request.user.role not in {"admin", "super_admin"}:
+            invoices = invoices.filter(order__user=request.user)
+        invoice = invoices.first()
+        if invoice is None:
+            return Response({"detail": "Invoice not available."}, status=status.HTTP_404_NOT_FOUND)
+        response = HttpResponse(render_invoice_pdf(invoice), content_type="application/pdf")
+        response["Content-Disposition"] = f'attachment; filename="{invoice.number}.pdf"'
+        response["Cache-Control"] = "private, no-store"
+        return response

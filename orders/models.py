@@ -92,3 +92,32 @@ class OrderStatusHistory(models.Model):
 
     class Meta:
         ordering = ["created_at", "id"]
+
+
+class Invoice(models.Model):
+    """Immutable receipt snapshot established only after confirmed payment."""
+    order = models.OneToOneField(Order, on_delete=models.PROTECT, related_name="invoice")
+    number = models.CharField(max_length=40, unique=True)
+    snapshot = models.JSONField()
+    issued_at = models.DateTimeField()
+
+
+class InvoiceEmail(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        SENDING = "sending", "Sending"
+        SENT = "sent", "Provider accepted"
+        FAILED = "failed", "Failed"
+
+    invoice = models.OneToOneField(Invoice, on_delete=models.PROTECT, related_name="email_delivery")
+    recipient = models.EmailField()
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField()
+    claimed_at = models.DateTimeField(null=True, blank=True)
+    claim_token = models.CharField(max_length=64, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["status", "next_attempt_at"], name="invoice_mail_retry_idx")]

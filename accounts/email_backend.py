@@ -1,5 +1,6 @@
 """Optional HTTPS transactional mail backend; no SMTP port needed."""
 import json
+import base64
 from urllib.request import Request, urlopen
 from django.conf import settings
 from django.core.mail.backends.base import BaseEmailBackend
@@ -16,8 +17,19 @@ class ResendEmailBackend(BaseEmailBackend):
                     raise RuntimeError("HTTPS transactional email is not configured.")
                 payload = {"from": message.from_email, "to": list(message.to),
                            "subject": message.subject, "text": message.body}
+                if message.attachments:
+                    payload["attachments"] = []
+                    for attachment in message.attachments:
+                        filename, content, mimetype = attachment
+                        if not isinstance(content, bytes):
+                            content = content.encode()
+                        payload["attachments"].append({"filename": filename,
+                            "content": base64.b64encode(content).decode("ascii")})
+                extra = {"Authorization": f"Bearer {settings.RESEND_API_KEY}", "Content-Type": "application/json"}
+                if message.extra_headers.get("X-CommerceHub-Idempotency-Key"):
+                    extra["Idempotency-Key"] = message.extra_headers["X-CommerceHub-Idempotency-Key"]
                 request = Request("https://api.resend.com/emails", data=json.dumps(payload).encode(),
-                                  headers={"Authorization": f"Bearer {settings.RESEND_API_KEY}", "Content-Type": "application/json"},
+                                  headers=extra,
                                   method="POST")
                 with urlopen(request, timeout=settings.EMAIL_TIMEOUT) as response:
                     if not json.loads(response.read(16384)).get("id"):

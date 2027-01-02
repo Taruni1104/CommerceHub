@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from django.urls import reverse
 
 from .models import Order, OrderItem, OrderStatusHistory
 
@@ -35,6 +36,19 @@ class OrderStatusHistorySerializer(serializers.ModelSerializer):
 class OrderSerializer(serializers.ModelSerializer):
     items = OrderItemSerializer(many=True, read_only=True)
     status_history = OrderStatusHistorySerializer(many=True, read_only=True)
+    invoice_available = serializers.SerializerMethodField()
+    invoice_url = serializers.SerializerMethodField()
+    invoice_delivery_status = serializers.SerializerMethodField()
+
+    def get_invoice_available(self, obj) -> bool:
+        return hasattr(obj, "invoice")
+
+    def get_invoice_url(self, obj) -> str | None:
+        return reverse("order-invoice", kwargs={"order_id": obj.pk}) if self.get_invoice_available(obj) else None
+
+    def get_invoice_delivery_status(self, obj) -> str | None:
+        delivery = getattr(getattr(obj, "invoice", None), "email_delivery", None)
+        return delivery.status if delivery else None
 
     class Meta:
         model = Order
@@ -49,6 +63,9 @@ class OrderSerializer(serializers.ModelSerializer):
             "shipping_address_snapshot",
             "items",
             "status_history",
+            "invoice_available",
+            "invoice_url",
+            "invoice_delivery_status",
             "created_at",
             "updated_at",
         )
