@@ -6,10 +6,12 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework.routers import DefaultRouter
 from catalog.views import product_media
 from accounts.views import CustomerManagementViewSet
+from accounts.admin_management import AdministratorManagementViewSet
 from coupons.views import CouponManagementViewSet
 
 admin_router = DefaultRouter()
 admin_router.register("customers", CustomerManagementViewSet, basename="admin-customers")
+admin_router.register("administrators", AdministratorManagementViewSet, basename="admin-administrators")
 admin_router.register("coupons", CouponManagementViewSet, basename="admin-coupons")
 
 
