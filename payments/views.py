@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 
-from common.permissions import IsAdminOrSuperAdmin
+from common.permissions import IsAdminOrSuperAdmin, IsCommerceUser, IsCustomer
 from orders.models import Order
 
 from .models import Payment
@@ -31,7 +31,7 @@ from .gateway import amount_minor
 ])
 class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = PaymentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCommerceUser]
     lookup_field = "id"
     lookup_url_kwarg = "id"
 
@@ -44,15 +44,13 @@ class PaymentViewSet(viewsets.ReadOnlyModelViewSet):
 
 @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class PaymentInitiateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCustomer]
 
     def post(self, request):
         serializer = PaymentInitiateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            order = Order.objects.get(pk=serializer.validated_data["order"])
-            if request.user.role == "customer" and order.user_id != request.user.id:
-                raise Order.DoesNotExist
+            order = Order.objects.get(pk=serializer.validated_data["order"], user=request.user)
             payment = initiate_payment(order=order)
         except Order.DoesNotExist:
             return Response({"detail": "Order not found."}, status=status.HTTP_404_NOT_FOUND)
@@ -67,7 +65,7 @@ class PaymentInitiateView(APIView):
 
 @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class PaymentSimulateView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCustomer]
 
     @extend_schema(request=PaymentSimulateSerializer, responses=OpenApiTypes.OBJECT)
     def post(self, request):
@@ -76,9 +74,7 @@ class PaymentSimulateView(APIView):
         serializer = PaymentSimulateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            order = Order.objects.get(pk=serializer.validated_data["order"])
-            if request.user.role == "customer" and order.user_id != request.user.id:
-                raise Order.DoesNotExist
+            order = Order.objects.get(pk=serializer.validated_data["order"], user=request.user)
             payment = initiate_payment(order=order)
             event = process_payment_event(
                 transaction_reference=payment.transaction_reference,
@@ -148,7 +144,7 @@ class RefundView(APIView):
 
 
 class RazorpayVerifyView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCustomer]
     @extend_schema(request=RazorpayVerifySerializer, responses=PaymentSerializer)
     def post(self, request):
         serializer = RazorpayVerifySerializer(data=request.data)
