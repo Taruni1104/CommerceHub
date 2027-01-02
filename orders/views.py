@@ -7,7 +7,7 @@ from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 from accounts.models import UserAddress
 from cart.services import CartValidationError
 from common.exceptions import InsufficientStockError
-from common.permissions import IsAdminOrSuperAdmin
+from common.permissions import IsAdminOrSuperAdmin, IsCommerceUser, IsCustomer
 
 from .models import Order
 from .serializers import (
@@ -26,7 +26,7 @@ from .services import (
 
 @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class CheckoutView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCustomer]
 
     @extend_schema(request=CheckoutSerializer, responses={201: OrderSerializer})
     def post(self, request):
@@ -66,7 +66,7 @@ class CheckoutView(APIView):
 ])
 class OrderViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = OrderSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCommerceUser]
     lookup_field = "id"
     lookup_url_kwarg = "id"
 
@@ -82,13 +82,11 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
 
 @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class CancelOrderView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCustomer]
 
     def post(self, request, order_id):
         try:
-            order = Order.objects.get(pk=order_id)
-            if request.user.role == "customer" and order.user_id != request.user.id:
-                raise Order.DoesNotExist
+            order = Order.objects.get(pk=order_id, user=request.user)
             order = cancel_order(order=order, actor=request.user)
         except Order.DoesNotExist:
             return Response({"detail": "Order not found."}, status=status.HTTP_404_NOT_FOUND)
