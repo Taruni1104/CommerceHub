@@ -50,6 +50,7 @@ class AdminSignInTests(TestCase):
         response = client.post(self.url, {"email": self.admin.email, "password": "Synthetic-Admin-982!", "next": "https://invalid.example", "csrfmiddlewaretoken": client.cookies["csrftoken"].value})
         self.assertRedirects(response, self.url)
         self.assertTemplateUsed(client.get(self.url), "frontend/admin.html")
+        self.assertRedirects(client.get("/"), self.url, fetch_redirect_response=False)
         self.assertEqual(client.get("/api/admin/dashboard/").status_code, 200)
         logout_url = reverse("admin-logout")
         self.assertEqual(client.get(logout_url).status_code, 405)
@@ -57,3 +58,26 @@ class AdminSignInTests(TestCase):
         self.assertRedirects(client.post(logout_url, {"csrfmiddlewaretoken": client.cookies["csrftoken"].value}), self.url)
         self.assertTemplateUsed(client.get(self.url), "frontend/admin_login.html")
         self.assertEqual(client.get("/api/admin/dashboard/").status_code, 403)
+
+    def test_admin_mfa_requires_second_factor_before_dashboard(self):
+        from accounts.mfa import begin_setup, totp_code, _counter
+        from accounts.models import MultiFactorState
+        from django.test import RequestFactory
+        import time
+        client = Client()
+        client.force_login(self.admin)
+        data = client.post("/api/auth/mfa/setup/", {"password": "Synthetic-Admin-982!"}, content_type="application/json").json()
+        self.assertIn("secret", data)
+        # Enrollment consumes the current authenticator step, so sign in with recovery.
+        code = totp_code(data["secret"], _counter())
+        result = client.post("/api/auth/mfa/enable/", {"code": code}, content_type="application/json")
+        self.assertEqual(result.status_code, 200)
+        recovery = result.json()["recovery_codes"][0]
+        client.post(reverse("admin-logout"))
+        response = client.post(self.url, {"email": self.admin.email, "password": "Synthetic-Admin-982!"})
+        self.assertContains(response, "Two-step verification")
+        self.assertNotContains(response, "id=\"dashboard\"")
+        self.assertNotIn("_auth_user_id", client.session)
+        self.assertEqual(client.get("/api/admin/dashboard/").status_code, 403)
+        self.assertRedirects(client.post(self.url, {"stage": "mfa", "code": recovery}), self.url)
+        self.assertEqual(client.get("/api/admin/dashboard/").status_code, 200)
