@@ -16,6 +16,7 @@
 @media(max-width:760px){.admin-body main{padding:0 13px}.control-layout{grid-template-columns:1fr;gap:16px;margin-top:12px}.control-sidebar{position:static;min-height:0;flex-direction:row;overflow-x:auto;align-items:center;scrollbar-width:thin;gap:3px;padding:7px;border-radius:11px}.control-sidebar button,.control-sidebar a{width:auto;flex:none;padding:10px}.control-sidebar .side-label,.control-sidebar .side-foot{display:none}.control-intro{margin-bottom:16px;flex-wrap:wrap}.control-intro h1{margin-top:5px;font-size:30px}.ctl-card{padding:14px;margin-bottom:14px}.ctl-metric{padding:13px}.ctl-split{gap:0}.ctl-form{grid-template-columns:1fr}.ctl-chart{grid-template-columns:1fr}.panel-toolbar{align-items:flex-start}.ctl-notice{align-items:flex-start;flex-direction:column}.control-chip{white-space:normal}.ctl-metric strong{font-size:23px}}@media(prefers-reduced-motion:no-preference){.control-panel{animation:controlIn .2s ease-out}@keyframes controlIn{from{opacity:.55;transform:translateY(3px)}to{opacity:1;transform:none}}}
 </style>
 {% endblock %}
+{% block navigation %}<nav class="primary-nav" aria-label="Administrator navigation"><a href="{% url 'customer-ui' %}">Back to store</a><a href="/api/docs/">API docs</a><form method="post" action="{% url 'admin-logout' %}" style="display:inline;margin:0">{% csrf_token %}<button class="utility" type="submit">Sign out</button></form></nav>{% endblock %}
 {% block content %}
 <div class="control-layout">
   <aside class="control-sidebar" aria-label="Admin workspace">
