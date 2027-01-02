@@ -17,6 +17,14 @@ def customer_ui(request):
     return response
 
 
+def _render_admin(request, template, context=None):
+    response = render(request, template, context)
+    # Same-origin form POSTs require a valid Origin; no-referrer would emit null.
+    # Cross-origin navigation still receives no referrer.
+    response["Referrer-Policy"] = "same-origin"
+    return response
+
+
 @never_cache
 @csrf_protect
 @require_http_methods(["GET", "POST"])
@@ -29,10 +37,10 @@ def admin_ui(request):
             login(request, user)
             return redirect("admin-ui")
         # Deliberately identical for nonexistent, customer, inactive and wrong-password accounts.
-        return render(request, "frontend/admin_login.html", {"login_error": True}, status=200)
+        return _render_admin(request, "frontend/admin_login.html", {"login_error": True})
     if not _is_administrator(request.user):
-        return render(request, "frontend/admin_login.html")
-    return render(request, "frontend/admin.html", {"payment_provider": settings.PAYMENT_PROVIDER})
+        return _render_admin(request, "frontend/admin_login.html")
+    return _render_admin(request, "frontend/admin.html", {"payment_provider": settings.PAYMENT_PROVIDER})
 
 
 @never_cache

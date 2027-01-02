@@ -26,6 +26,7 @@ class AdminSignInTests(TestCase):
         self.assertContains(response, "Admin sign in")
         self.assertNotContains(response, "id=\"dashboard\"")
         self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(response.headers["Referrer-Policy"], "same-origin")
         self.assertContains(self.client.get("/"), 'href="/admin-ui/"')
 
     def test_rejects_wrong_password_customer_and_inactive_admin(self):
