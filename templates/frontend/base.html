@@ -17,7 +17,16 @@
     .site-footer{border-top:1px solid var(--line);background:#e8ebe3;padding:32px;display:flex;gap:20px;justify-content:space-between;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:.83rem}.site-footer strong{color:var(--ink);font-size:1.1rem}.site-footer a{margin-left:14px;text-decoration:none}.site-footer a:hover{text-decoration:underline}
     @media(max-width:760px){.header-inner{padding:12px 16px;gap:9px;flex-wrap:wrap}.primary-nav{width:100%;gap:0;justify-content:space-between}.primary-nav a,.primary-nav button{padding:8px 9px;font-size:.78rem}.wordmark{font-size:1.2rem}main{padding:20px 15px}.card{padding:18px}.site-footer{padding:24px 16px}.site-footer a{margin:0 12px 0 0}#messages{right:14px;bottom:14px;max-width:calc(100vw - 28px)}}
   </style>
-  <style>.password-field{display:flex;align-items:center;gap:7px}.password-field input{flex:1;min-width:0}.password-field button{flex:0 0 auto;min-width:46px;margin:5px 0;padding:10px;border:1px solid var(--line);background:white;color:var(--ink)}.password-toggle svg{width:19px;height:19px;display:block}.password-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}</style>
+  <style>
+    /* The eye is a separate, fixed-size grid cell, never a full-width form button. */
+    .password-field{display:grid;grid-template-columns:minmax(0,1fr) 46px;align-items:center;gap:8px;width:100%;max-width:100%;min-width:0;margin:5px 0}
+    .password-field>input[data-password-toggle]{display:block;width:100%;max-width:100%;min-width:0;margin:0;min-height:46px;font-size:16px}
+    .password-field>button.password-toggle{box-sizing:border-box;display:grid;place-items:center;width:46px;min-width:46px;max-width:46px;height:46px;min-height:46px;max-height:46px;margin:0;padding:0;border:1px solid #cdd3cb;border-radius:9px;background:white;color:var(--ink);line-height:1}
+    .password-field>button.password-toggle:hover{background:#e9efe9}
+    .password-field>button.password-toggle svg{width:19px;height:19px;display:block;pointer-events:none}
+    .password-field>button.password-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    @media(max-width:360px){.password-field{gap:6px}}
+  </style>
   {% block extra_css %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
@@ -41,7 +50,29 @@
     }
     let messageTimer;
     function show(message){const el=document.getElementById("messages");el.textContent=message;clearTimeout(messageTimer);if(message&&message!=="Loading…")messageTimer=setTimeout(()=>{if(el.textContent===message)el.textContent="";},7000);}
-    function attachPasswordToggles(root=document){for(const input of root.querySelectorAll('input[type="password"]:not([data-no-password-toggle])')){if(input.dataset.passwordToggle)continue;input.dataset.passwordToggle="true";const wrap=document.createElement("div");wrap.className="password-field";input.parentNode.insertBefore(wrap,input);wrap.append(input);const toggle=document.createElement("button");toggle.type="button";toggle.className="password-toggle";toggle.setAttribute("aria-label","Show "+(input.getAttribute("aria-label")||"password").toLowerCase());toggle.setAttribute("aria-pressed","false");const eye='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';toggle.innerHTML=eye;toggle.addEventListener("click",()=>{const visible=input.type==="password";input.type=visible?"text":"password";toggle.setAttribute("aria-pressed",String(visible));toggle.setAttribute("aria-label",(visible?"Hide ":"Show ")+(input.getAttribute("aria-label")||"password").toLowerCase());toggle.innerHTML=visible?eye.replace("</svg>",'<path d="M4 4l16 16"/></svg>'):eye;});wrap.append(toggle);}}
+    function attachPasswordToggles(root=document){
+      for(const input of root.querySelectorAll('input[type="password"]:not([data-no-password-toggle])')){
+        if(input.dataset.passwordToggle)continue;
+        input.dataset.passwordToggle="true";
+        const label=(input.getAttribute("aria-label")||input.labels?.[0]?.textContent||"password").trim().toLowerCase();
+        const wrap=document.createElement("div");wrap.className="password-field";
+        input.parentNode.insertBefore(wrap,input);wrap.append(input);
+        const toggle=document.createElement("button");toggle.type="button";toggle.className="password-toggle";
+        if(input.id)toggle.setAttribute("aria-controls",input.id);
+        toggle.setAttribute("aria-label","Show "+label);toggle.setAttribute("aria-pressed","false");
+        const eye='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+        toggle.innerHTML=eye;
+        toggle.addEventListener("click",()=>{
+          const visible=input.type==="password",start=input.selectionStart,end=input.selectionEnd;
+          input.type=visible?"text":"password";
+          if(start!==null&&end!==null){try{input.setSelectionRange(start,end);}catch(_){}}
+          toggle.setAttribute("aria-pressed",String(visible));
+          toggle.setAttribute("aria-label",(visible?"Hide ":"Show ")+label);
+          toggle.innerHTML=visible?eye.replace("</svg>",'<path d="M4 4l16 16"/></svg>'):eye;
+        });
+        wrap.append(toggle);
+      }
+    }
     document.addEventListener("DOMContentLoaded",()=>attachPasswordToggles());
     function money(value){const n=Number(value);return Number.isFinite(n)?new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR"}).format(n):"—";}
   </script>

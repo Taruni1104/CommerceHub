@@ -81,3 +81,31 @@ class AdminSignInTests(TestCase):
         self.assertEqual(client.get("/api/admin/dashboard/").status_code, 403)
         self.assertRedirects(client.post(self.url, {"stage": "mfa", "code": recovery}), self.url)
         self.assertEqual(client.get("/api/admin/dashboard/").status_code, 200)
+
+
+class PasswordFieldLayoutTests(TestCase):
+    def test_public_password_controls_have_fixed_independent_grid_cell(self):
+        for url in ("/", reverse("admin-ui")):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, "grid-template-columns:minmax(0,1fr) 46px")
+            self.assertContains(response, ".password-field>button.password-toggle")
+            self.assertContains(response, ".password-field>input[data-password-toggle]")
+            self.assertContains(response, "width:46px;min-width:46px;max-width:46px")
+            self.assertContains(response, 'toggle.type="button"')
+            self.assertContains(response, 'toggle.setAttribute("aria-controls",input.id)')
+            self.assertContains(response, 'toggle.setAttribute("aria-pressed",String(visible))')
+        # Full-width submit styling must never apply to the eye control.
+        admin = self.client.get(reverse("admin-ui"))
+        self.assertContains(admin, '.admin-auth-form button[type="submit"]{width:100%')
+        self.assertNotContains(admin, '.admin-auth-form button{width:100%')
+
+    def test_administrator_security_passwords_use_separate_explicit_labels(self):
+        User = get_user_model()
+        admin = User.objects.create_user(email="synthetic-layout@example.test", username="layoutadmin",
+            password="SyntheticLayout!123", role=User.Role.SUPER_ADMIN)
+        self.client.force_login(admin)
+        page = self.client.get(reverse("admin-ui"))
+        for field in ("staffPassword", "securityPassword", "mfaDisablePassword"):
+            self.assertContains(page, f'for="{field}"')
+            self.assertContains(page, f'id="{field}" type="password"')
