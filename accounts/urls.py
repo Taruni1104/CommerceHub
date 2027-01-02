@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from .views import (
     AddressViewSet,
+    AddressLocalityLookup,
     LoginView,
     LogoutView,
     PasswordChangeView,
@@ -26,6 +27,7 @@ urlpatterns = [
     path("mfa/enable/", MFAEnableView.as_view(), name="mfa-enable"),
     path("mfa/disable/", MFADisableView.as_view(), name="mfa-disable"),
     path("mfa/login/", MFALoginView.as_view(), name="mfa-login"),
+    path("address-localities/", AddressLocalityLookup.as_view(), name="address-localities"),
     path("profile/", ProfileView.as_view(), name="profile"),
     path("password/change/", PasswordChangeView.as_view(), name="password-change"),
     path("password/reset/", PasswordResetRequestView.as_view(), name="password-reset"),

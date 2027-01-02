@@ -11,14 +11,16 @@ from django.utils.encoding import force_str
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.cache import never_cache
-from django.db import transaction
-from rest_framework import status, viewsets
+from django.db import transaction, IntegrityError
+from rest_framework import status, viewsets, serializers
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 
 from .models import User, UserAddress
+from .address_identity import ADDRESS_FIELDS, address_identity, identity_for_address
+from .postal_lookup import lookup_localities, SOURCE
 from .mfa import begin_login, clear_challenge
 from common.permissions import IsCustomer, IsCommerceUser, has_commerce_role
 from .serializers import (
@@ -186,11 +188,82 @@ class AddressViewSet(viewsets.ModelViewSet):
     lookup_field = "id"
     lookup_url_kwarg = "id"
 
+    DUPLICATE_DETAIL = "This address is already saved. Choose the existing address instead."
+
     def get_queryset(self):
-        return UserAddress.objects.filter(user=self.request.user)
+        queryset = UserAddress.objects.filter(user=self.request.user)
+        if self.action == "list":
+            # Preserve legacy duplicate rows and their IDs, but offer one coherent
+            # choice per actual address. If the preferred row is removed, the
+            # next equivalent historical row becomes visible automatically.
+            unique_ids = []
+            seen = set()
+            for address in queryset:
+                key = identity_for_address(address)
+                if key not in seen:
+                    unique_ids.append(address.pk)
+                    seen.add(key)
+            return queryset.filter(pk__in=unique_ids)
+        return queryset
+
+    def _duplicate(self, serializer):
+        fields = {key: serializer.validated_data.get(key, getattr(serializer.instance, key, ""))
+                  for key in ADDRESS_FIELDS}
+        identity = address_identity(fields)
+        existing = UserAddress.objects.filter(user=self.request.user)
+        if serializer.instance:
+            existing = existing.exclude(pk=serializer.instance.pk)
+        return any(identity_for_address(address) == identity for address in existing)
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        # Lock the owning account so racing writes serialize even when there
+        # are no existing addresses. The DB constraint is a second safeguard.
+        User.objects.select_for_update().get(pk=request.user.pk)
+        return super().create(request, *args, **kwargs)
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        User.objects.select_for_update().get(pk=request.user.pk)
+        return super().update(request, *args, **kwargs)
 
     def perform_create(self, serializer):
-        serializer.save(user=self.request.user)
+        if self._duplicate(serializer):
+            raise serializers.ValidationError({"detail": self.DUPLICATE_DETAIL})
+        try:
+            with transaction.atomic():
+                serializer.save(user=self.request.user)
+        except IntegrityError as exc:
+            raise serializers.ValidationError({"detail": self.DUPLICATE_DETAIL}) from exc
+
+    def perform_update(self, serializer):
+        if self._duplicate(serializer):
+            raise serializers.ValidationError({"detail": self.DUPLICATE_DETAIL})
+        try:
+            with transaction.atomic():
+                serializer.save()
+        except IntegrityError as exc:
+            raise serializers.ValidationError({"detail": self.DUPLICATE_DETAIL}) from exc
+
+
+class AddressLocalityLookup(APIView):
+    """Bounded, local public-directory search available to authenticated customers."""
+    permission_classes = [IsCustomer]
+
+    @extend_schema(parameters=[OpenApiParameter(
+        name="q", type=str, required=True, description="Postal locality, district or PIN (2–80 characters)"
+    )], responses=OpenApiTypes.OBJECT)
+    def get(self, request):
+        query = request.query_params.get("q", "").strip()
+        if len(query) > 80:
+            return Response({"detail": "Search using up to 80 characters."}, status=400)
+        try:
+            results = lookup_localities(query)
+        except (OSError, ValueError):
+            return Response({"results": [], "source": SOURCE,
+                             "manual_entry_allowed": True, "lookup_available": False})
+        return Response({"results": results, "source": SOURCE,
+                         "manual_entry_allowed": True, "lookup_available": True})
 
 
 from rest_framework import filters, mixins

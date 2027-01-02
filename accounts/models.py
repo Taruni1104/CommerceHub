@@ -1,6 +1,8 @@
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 
+from .address_identity import ADDRESS_FIELDS, identity_for_address
+
 
 class User(AbstractUser):
     class Role(models.TextChoices):
@@ -37,12 +39,23 @@ class UserAddress(models.Model):
     state = models.CharField(max_length=100)
     postal_code = models.CharField(max_length=20)
     country = models.CharField(max_length=100)
+    # Null is retained only for pre-existing duplicate rows, for audit/history.
+    identity_hash = models.CharField(max_length=64, null=True, editable=False)
     is_default = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["-is_default", "-created_at"]
+        ordering = ["-is_default", "-created_at", "id"]
+        constraints = [models.UniqueConstraint(fields=("user", "identity_hash"), name="account_address_identity_unique")]
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if self._state.adding or update_fields is None or set(ADDRESS_FIELDS).intersection(update_fields):
+            self.identity_hash = identity_for_address(self)
+            if update_fields is not None:
+                kwargs["update_fields"] = set(update_fields) | {"identity_hash"}
+        super().save(*args, **kwargs)
 
     def __str__(self) -> str:
         return f"{self.label}: {self.line1}, {self.city}"
