@@ -10,6 +10,7 @@ from django.utils.http import urlsafe_base64_decode
 from django.utils.encoding import force_str
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.cache import never_cache
 from django.db import transaction
 from rest_framework import status, viewsets
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -18,6 +19,8 @@ from rest_framework.views import APIView
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 
 from .models import User, UserAddress
+from .mfa import begin_login, clear_challenge
+from common.permissions import IsCustomer, IsCommerceUser, has_commerce_role
 from .serializers import (
     AddressSerializer,
     LoginSerializer,
@@ -43,12 +46,14 @@ class RegisterView(APIView):
 
 
 @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
+@method_decorator(never_cache, name='dispatch')
 @method_decorator(csrf_protect, name='dispatch')
 class LoginView(APIView):
     permission_classes = [AllowAny]
 
-    @extend_schema(request=LoginSerializer, responses={200: UserSerializer})
+    @extend_schema(request=LoginSerializer, responses={200: UserSerializer, 202: OpenApiTypes.OBJECT})
     def post(self, request):
+        clear_challenge(request)
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = authenticate(
@@ -56,18 +61,19 @@ class LoginView(APIView):
             email=serializer.validated_data["email"].lower(),
             password=serializer.validated_data["password"],
         )
-        if user is None:
+        if not has_commerce_role(user, "customer", "admin", "super_admin"):
             return Response(
-                {"detail": "Invalid email or password."},
+                {"detail": "We couldn’t sign you in. Check your email and password, or create an account if you’re new."},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
-        login(request, user)
+        if begin_login(request, user):
+            return Response({"mfa_required": True, "detail": "Enter your authenticator or recovery code."}, status=202)
         return Response(UserSerializer(user).data)
 
 
 @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class LogoutView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCommerceUser]
 
     def post(self, request):
         logout(request)
@@ -76,7 +82,7 @@ class LogoutView(APIView):
 
 @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class ProfileView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCommerceUser]
 
     def get(self, request):
         return Response(UserSerializer(request.user).data)
@@ -96,7 +102,7 @@ class ProfileView(APIView):
 
 @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
 class PasswordChangeView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCommerceUser]
 
     def post(self, request):
         serializer = PasswordChangeSerializer(
@@ -176,7 +182,7 @@ class PasswordResetConfirmView(APIView):
 ])
 class AddressViewSet(viewsets.ModelViewSet):
     serializer_class = AddressSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsCustomer]
     lookup_field = "id"
     lookup_url_kwarg = "id"
 
