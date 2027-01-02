@@ -9,13 +9,20 @@
 {% block content %}
 <section class="admin-auth">
  <aside class="admin-auth-aside"><p class="eyebrow">CommerceHub / Operations</p><h1>Your store.<br>Your control room.</h1><p>Manage the catalogue, inventory, customer accounts, orders and reporting in one secure workspace.</p><div class="admin-auth-feature"><span aria-hidden="true">✓</span> Authorized administrator access</div><div class="admin-auth-feature"><span aria-hidden="true">▤</span> Live database-backed operations</div><div class="admin-auth-feature"><span aria-hidden="true">↗</span> Test payment environment</div></aside>
- <div class="admin-auth-form"><p class="eyebrow">Administrator access</p><h2>Admin sign in</h2><p>Use your administrator email and password. Customer accounts cannot access this workspace.</p>
- {% if login_error %}<div class="auth-error" role="alert">Unable to sign in. Check your credentials and administrator access.</div>{% endif %}
- <form method="post" action="{% url 'admin-ui' %}">{% csrf_token %}
-  <label for="adminEmail">Administrator email</label><input id="adminEmail" name="email" type="email" autocomplete="username" required maxlength="254" placeholder="admin@example.com">
+ <div class="admin-auth-form"><p class="eyebrow">Administrator access</p><h2>{% if mfa_required %}Two-step verification{% else %}Admin sign in{% endif %}</h2><p>Use your administrator email and password. Customer accounts cannot access this workspace.</p>
+ {% if login_error %}<div class="auth-error" role="alert">Unable to sign in. Please check your email, password and administrator access, or ask your account administrator for help.</div>{% endif %}
+ {% if mfa_required %}
+ <p>Enter the current code from your authenticator app or one unused recovery code. The challenge expires after a short period.</p>
+ {% if mfa_error %}<div class="auth-error" role="alert">That verification code could not be accepted. Try a fresh code, an unused recovery code or restart sign-in.</div>{% endif %}
+ <form method="post" action="{% url 'admin-ui' %}" autocomplete="off">{% csrf_token %}<input type="hidden" name="stage" value="mfa">
+ <label for="adminMfaCode">Verification code</label><input id="adminMfaCode" name="code" autocomplete="one-time-code" required maxlength="100" placeholder="Authenticator or recovery code"><button type="submit">Verify and sign in</button>
+ </form><a href="{% url 'admin-ui' %}">Start sign-in again</a>
+ {% else %}
+ <form method="post" autocomplete="off" action="{% url 'admin-ui' %}">{% csrf_token %}
+  <label for="adminEmail">Administrator email</label><input id="adminEmail" name="email" type="email" autocomplete="off" required maxlength="254" placeholder="admin@example.com">
   <label for="adminPassword">Password</label><input id="adminPassword" name="password" type="password" autocomplete="current-password" required placeholder="Enter your password">
   <button type="submit">Sign in to admin <span aria-hidden="true">↗</span></button>
- </form>
+ </form>{% endif %}
  <p class="auth-note">Not an administrator? <a href="{% url 'customer-ui' %}">Return to the customer storefront.</a></p></div>
 </section>
 {% endblock %}
