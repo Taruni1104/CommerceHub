@@ -6,6 +6,7 @@
  <button data-nav="shop" onclick="switchView('shop')" aria-current="page">Shop</button>
  <button data-nav="orders" onclick="switchView('orders')">Orders</button>
  <button data-nav="account" onclick="switchView('account')"><span id="accountName">Account</span></button>
+ <a href="{% url 'admin-ui' %}" class="utility">Admin sign in</a>
  <button data-nav="bag" class="utility" onclick="switchView('bag')">Bag <span class="counter" id="bagCount">0</span></button>
 </nav>
 {% endblock %}
