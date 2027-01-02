@@ -84,3 +84,13 @@ New tests cover:
 - Customer checkout controls use real cart data and saved addresses, pending order resume is independent of an empty bag, payment disabled for confirmed/cancelled orders and Chrome history does not reveal protected data after logout. PDF retrieval works without mail; actual inbox delivery is not claimed until a verified provider is configured.
 
 Tests are performed with synthetic accounts and data, locally on PostgreSQL. No real charge, externally sent mail or production data modification occurred.
+
+## Signed HTTPS transactional mail relay — 2 January 2027
+
+The integrated PostgreSQL suite passed **125/125 tests, zero failures/errors/skips** in 134.781 seconds. An additional newly added complete signed-payment-receipt chain test passed independently in 1.534 seconds on another fresh PostgreSQL database (126 distinct passing methods across both runs). Migration consistency and Django system checks passed. All email/provider calls were mocked; no real recipients or production data were contacted.
+
+The added coverage verifies exact raw-body Ed25519 signatures, a committed PostgreSQL authorization before HTTP dispatch, strict one-time callback digest/token/expiry and malformed-input rejection, concurrent callback claims (204/409), durable reset per-identity/global limits, secure fixed trusted reset URL, generic reset response, no acceptance without a claim, no substituted recipient or token, fail-closed relay origin and unknown transport handling. The receipt worker skips pre-cutoff invoices, rechecks active customer/immutable recipient/captured order and amount, sends only the real generated test-mode PDF with exact schema, respects concurrent claims, and holds uncertain deliveries without retry, even across transport configuration changes. Explicit provider-evidence reconciliation records rather than sends an email. Existing tests continue to cover legacy provider behavior, role authorization, checkout, stock reservations and PDF download.
+
+The actual hosted relay and mailbox receipt must be verified separately. The service-local worker runs only when explicitly enabled and a timezone-aware activation cutoff is provided. No historical invoice email is sent by enabling relay mode.
+
+The independent standalone Vercel relay source is archived at [`mail_relay/`](../mail_relay/README.md); its separate mock-only suite passed **6/6** tests in 0.193 seconds (signature tampering/schema, fixed reset and bounded invoice, claim-before-send/replay, claim HTTP contract and ambiguous SMTP).
