@@ -10,6 +10,7 @@ from inventory.models import StockReservation
 from inventory.services import consume_stock, release_stock
 from orders.models import Order
 from orders.services import change_order_status
+from orders.invoices import issue_invoice
 
 from .models import Payment, PaymentEvent, Refund
 from . import gateway
@@ -153,6 +154,7 @@ def process_payment_event(
             actor=payment.order.user,
             reason="Verified payment succeeded.",
         )
+        issue_invoice(order, payment)
     elif status == "failed":
         payment.status = Payment.Status.FAILED
         payment.save(update_fields=["status", "updated_at"])
